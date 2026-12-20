@@ -37,6 +37,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 
 /* ---------- frame ---------- */
 .app{height:100%;display:flex;flex-direction:column}
+/* Installed on iOS with a see-through status bar, 100% stops short by the status bar's height,
+   leaving a gap under the tabs. With no browser bars, 100vh is exactly the screen. */
+@media (display-mode:standalone){html,body,.app{height:100vh}}
 .top{display:flex;align-items:center;gap:10px;padding:calc(var(--st) + 10px) calc(var(--sr) + 16px) 8px calc(var(--sl) + 16px)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;color:var(--dim)}
 .brand span:last-child{color:var(--tx)}
@@ -50,7 +53,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 @keyframes pulse{50%{opacity:.3}}
 .pane{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .screen{padding:4px calc(var(--sr) + 14px) 24px calc(var(--sl) + 14px);display:flex;flex-direction:column;gap:12px;max-width:760px;margin:0 auto;width:100%}
-.tabs{display:flex;border-top:1px solid var(--line);background:rgba(11,13,17,.96);padding:4px calc(var(--sr) + 4px) calc(var(--sb) + 4px) calc(var(--sl) + 4px)}
+.tabs{display:flex;border-top:1px solid var(--line);background:rgba(11,13,17,.96);padding:4px calc(var(--sr) + 4px) max(6px, calc(var(--sb) - 10px)) calc(var(--sl) + 4px)}
 .tabs button{flex:1;flex-direction:column;gap:2px;min-height:54px;border:0;background:none;color:var(--dim2);font-size:11px;font-weight:550;position:relative;padding:0}
 .tabs button.on{color:var(--tx)}
 .tabs button.on svg{color:var(--acc)}
