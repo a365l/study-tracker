@@ -188,7 +188,10 @@ function setStatus(s) {
 }
 async function connect(url, key) {
   url = url.trim().replace(/\/+$/, ''); key = key.trim();
-  if (!/^https?:\/\//.test(url) || !key) return 'Enter the connector URL (https://…) and the app key.';
+  if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+  if (!url && !key) return 'Both boxes are empty. Paste the connector URL and the app key.';
+  if (!url) return 'Paste the connector URL into the first box.';
+  if (!key) return 'Paste the app key into the second box.';
   try {
     const r = await fetch(appURL({ url, key }, 'state'), { cache: 'no-store' });
     if (r.status === 404) return 'Not found. Check the URL and the app key.';
@@ -611,10 +614,10 @@ function settingsHTML() {
     ${live ? `<p class="hint">Last sync ${ago(S.lastSync)} · PC uploaded ${ago(S.snap.pushedAt)}${S.outbox.length ? ` · ${plural(S.outbox.length, 'edit')} waiting to send` : ''}${S.snap.pending ? ` · ${plural(S.snap.pending, 'edit')} waiting for the PC` : ''}</p>
       ${UI.err ? `<p class="err">${esc(UI.err)}</p>` : ''}
       <div class="actions"><button class="primary" data-a="syncnow">Sync now</button><button class="ghost" data-a="disconnect">Disconnect</button></div>`
-    : `<p class="hint">Enter your connector address and the app key (the APP_KEY secret). Edits go to the PC through the connector.</p>
+    : `<p class="hint">Paste your connector URL and app key (the APP_KEY secret). Edits then go to the PC through the connector.</p>
       <form class="form" data-f="connect">
-        <label class="full">Connector URL<input id="curl" name="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://study-tracker-connector.….workers.dev" value="${esc((S.conn && S.conn.url) || '')}"></label>
-        <label class="full">App key<input id="ckey" name="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <label class="full">Connector URL<input id="curl" name="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste it here (…workers.dev)" value="${esc((S.conn && S.conn.url) || '')}"></label>
+        <label class="full">App key<input id="ckey" name="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste the key here"></label>
         ${UI.err ? `<p class="err full">${esc(UI.err)}</p>` : ''}
         <div class="full actions"><button class="primary" type="submit">Connect</button></div></form>`}</section>
   <section class="card"><div class="card-h"><h2>Layout</h2><span class="hint">now: ${UI.layout}</span></div>

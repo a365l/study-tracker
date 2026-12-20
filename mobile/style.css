@@ -21,6 +21,7 @@ button.link{background:none;border:0;color:var(--acc2);padding:0;min-height:40px
 button.wide,.btn.wide{width:100%;margin-top:12px}
 input,select,textarea{width:100%;min-height:46px;background:#0b0d12;border:1px solid var(--line2);border-radius:11px;padding:10px 12px;font-size:16px;outline:0}
 textarea{resize:vertical;line-height:1.45}
+input::placeholder,textarea::placeholder{color:#454c5c;font-style:italic}
 input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2c;box-shadow:0 0 0 3px rgba(200,255,77,.12)}
 .grow{flex:1}
 .hint{color:var(--dim2);font-size:13px}
@@ -182,7 +183,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 .scratch{display:flex;flex-direction:column;height:100%;min-height:340px}
 .scratch-bar{display:flex;align-items:center;gap:8px;padding:0 4px 6px}
 .scratch canvas{flex:1;width:100%;min-height:300px;border-radius:16px;background:#0c0e13;border:1px solid var(--line);touch-action:none;display:block}
-#sheet.scratch .sheet-box{height:92vh}
+#sheet.scratch .sheet-box{height:calc(100dvh - var(--st) - 10px)}
 #sheet.scratch .sheet-body{display:flex;flex-direction:column}
 #sheet.scratch .scratch{flex:1}
 
@@ -207,7 +208,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 #sheet{position:fixed;inset:0;z-index:20;pointer-events:none}
 #sheet.on{pointer-events:auto}
 .sheet-bg{position:absolute;inset:0;background:rgba(4,5,7,.6);backdrop-filter:blur(4px);animation:fade .18s}
-.sheet-box{position:absolute;left:0;right:0;bottom:0;max-height:92vh;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line2);border-bottom:0;
+.sheet-box{position:absolute;left:0;right:0;bottom:0;max-height:calc(100dvh - var(--st) - 10px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line2);border-bottom:0;
   border-radius:22px 22px 0 0;padding:6px calc(var(--sr) + 14px) calc(var(--sb) + 14px) calc(var(--sl) + 14px);animation:up .22s cubic-bezier(.2,.8,.2,1);max-width:640px;margin:0 auto}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line2);margin:4px auto 6px}
 .sheet-h{display:flex;align-items:center;gap:8px}
