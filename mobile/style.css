@@ -14,7 +14,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line2);
   background:var(--panel2);cursor:pointer;text-decoration:none;font-weight:550;font-size:15px;touch-action:manipulation;user-select:none}
 button:active,.btn:active{transform:scale(.98)}
-button.primary{background:var(--acc);border-color:var(--acc);color:#0b0d08}
+button.primary,.btn.primary{background:var(--acc);border-color:var(--acc);color:#0b0d08}
 button.ghost,.btn.ghost{background:transparent}
 button.icon{min-height:40px;width:40px;padding:0;border:0;background:transparent;color:var(--dim)}
 button.link{background:none;border:0;color:var(--acc2);padding:0;min-height:40px;font-weight:500}
@@ -250,3 +250,17 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 .wide .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 .wide .quiz .qtext{font-size:19px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* current BMO / MadAsMaths problem */
+.prob .k{color:var(--dim);font-size:13px;font-weight:600}
+.pq{font-size:30px;font-weight:700;letter-spacing:-.6px;margin:2px 0 6px}
+.pq small{font-size:15px;color:var(--dim2);font-weight:500}
+.prob .btn.wide{margin-top:12px}
+.pline{display:flex;align-items:center;gap:10px;margin-top:10px}
+.undo{display:block;margin:8px auto 0;font-size:14px;color:var(--dim)}
+
+/* automatic time logging */
+.auto{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:14px;background:rgba(90,230,200,.07);border:1px solid rgba(90,230,200,.3);font-size:14px}
+.auto i{width:8px;height:8px;border-radius:50%;background:var(--acc2);animation:pulse 1.6s infinite;flex:none}
+.auto small{display:block;color:var(--dim2);font-size:12px}
+.auto button{min-height:38px;font-size:13px}

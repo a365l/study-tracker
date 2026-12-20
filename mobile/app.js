@@ -78,7 +78,7 @@ const UI = {
   tab: 'today', layout: 'phone', status: 'demo', err: '', stack: [], sheet: null, stale: false,
   subject: null, unit: null, sel: null,                  // topics browser + the topic open in the side pane
   src: 'esat', mod: 'mix', q: null, qStart: 0, picked: null, secs: 0, recent: [], refTimers: {},
-  group: 'maths', strokes: [], penSeen: false, sessionStart: 0,
+  group: 'maths', strokes: [], penSeen: false,
 };
 function saveState() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* storage full or blocked: keeps working in memory */ } }
 
@@ -132,6 +132,7 @@ function applyOp(data, op) {
   } else if (op.type === 'log' && !data.log.some(e => e.id === op.entry.id)) data.log.push(op.entry);
   else if (op.type === 'score' && !data.scores.some(e => e.id === op.entry.id)) data.scores.push(op.entry);
   else if (op.type === 'practice' && !data.practice.some(e => e.id === op.entry.id)) data.practice.push(op.entry);
+  else if (op.type === 'practice-del') data.practice = data.practice.filter(e => e.id !== op.id);
   else if (op.type === 'daily') data.settings.daily = { ...op.targets };
 }
 function derive() {
@@ -139,17 +140,61 @@ function derive() {
   S.outbox.forEach(op => applyOp(D, op));
   M = buildModel(S.snap.curriculum, D);
 }
-function send(op) {
-  op = { ...op, at: op.at || Date.now(), cid: uid() };
-  if (S.source === 'live') S.outbox.push(op);
-  else { const d = normalise(S.snap.data); applyOp(d, op); S.snap.data = d; }
+function send(...list) {
+  const d = S.source === 'live' ? null : normalise(S.snap.data);
+  for (let op of list) {
+    op = { ...op, at: op.at || Date.now(), cid: uid() };
+    if (d) applyOp(d, op); else S.outbox.push(op);
+  }
+  if (d) S.snap.data = d;
   saveState(); derive(); render();
   if (S.source === 'live') setTimeout(sync, 60);
 }
 const topicOp = (key, change) => send({ type: 'topic', key, ...change });
-function logPractice(entry) {
-  if (!UI.sessionStart) UI.sessionStart = Date.now();
-  send({ type: 'practice', entry: { id: uid(), date: todayISO(), at: Date.now(), ...entry } });
+function logPractice(entry, touchKey) {
+  const id = uid();
+  if (touchKey) autoTouch(touchKey);
+  UI.lastTouch = touchKey || null;
+  send({ type: 'practice', entry: { id, date: todayISO(), at: Date.now(), ...entry } });
+  return id;
+}
+
+/* ---------- automatic time logging, like the desktop app ----------
+   Answering questions and rating topics opens a session. Once you stop for 45 minutes it is logged
+   (start to last activity, plus 5 minutes, at least 5), split across the chapters you worked on. */
+const AUTO_GAP = 45, AUTO_PAD = 5, AUTO_MIN = 5;
+function autoTouch(key) {
+  closeAuto();
+  const now = Date.now();
+  if (!S.auto) S.auto = { startedAt: now, lastAt: now, touched: {} };
+  S.auto.lastAt = now;
+  S.auto.touched[key] = (S.auto.touched[key] || 0) + 1;
+  saveState();
+}
+function closeAuto(force) {
+  const a = S.auto;
+  if (!a || (!force && Date.now() - a.lastAt < AUTO_GAP * 6e4)) return 0;
+  S.auto = null;
+  const keys = Object.keys(a.touched).filter(k => k.startsWith('subject:') || M.units.has(k));
+  if (!keys.length) { saveState(); return 0; }
+  const mins = Math.max(AUTO_MIN, Math.round((a.lastAt - a.startedAt) / 6e4) + AUTO_PAD), per = Math.floor(mins / keys.length);
+  const n = Object.values(a.touched).reduce((x, y) => x + y, 0), date = isoDate(a.startedAt);
+  send(...keys.map((k, i) => {
+    const u = M.units.get(k), subject = u ? u.subject.id : k.slice(8);
+    return { type: 'log', entry: { id: uid(), date, subject, unit: u ? k : '', minutes: Math.max(1, per + (i < mins % keys.length ? 1 : 0)), kind: 'Study session', note: `${plural(n, 'question')} and ratings on the phone`, at: a.lastAt } };
+  }));
+  return mins;
+}
+/* where a piece of work counts: a topic's chapter, or a subject when there is no topic */
+function touchKeyFor(topicKey, fallback = 'maths') {
+  const t = topicKey && M.topics.get(topicKey);
+  if (t) return t.unit.key;
+  return `subject:${M.subjects.some(s => s.id === fallback) ? fallback : 'maths'}`;
+}
+function autoChip() {
+  const a = S.auto; if (!a) return '';
+  const mins = Math.max(1, Math.round((Date.now() - a.startedAt) / 6e4));
+  return `<div class="auto"><i></i><span class="grow">Logging time · ${fmtMins(mins)} so far<small>Saves itself once you stop for ${AUTO_GAP} min</small></span><button class="ghost" data-a="autosave">Save now</button></div>`;
 }
 
 /* ---------- sync ---------- */
@@ -158,7 +203,7 @@ let syncing = false;
 async function sync() {
   if (S.source !== 'live' || !S.conn || syncing) return;
   syncing = true; setStatus('syncing');
-  const sent = S.outbox.slice(0, 100), ids = new Set(sent.map(o => o.cid));
+  const sent = S.outbox.slice(0, UI.single ? 1 : 100), ids = new Set(sent.map(o => o.cid));
   try {
     const r = sent.length
       ? await fetch(appURL(S.conn, 'ops'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ops: sent }) })
@@ -166,9 +211,14 @@ async function sync() {
     if (r.status === 404) throw Object.assign(new Error('The connector didn’t recognise that URL or key.'), { fatal: true });
     const res = await r.json();
     if (!res.ok) {
-      S.outbox = S.outbox.filter(o => !ids.has(o.cid));          /* refused edits would block the queue forever */
-      throw Object.assign(new Error(res.error || 'Sync failed'), { fatal: true });
+      /* the connector saves a batch all or nothing: resend one at a time and drop only the edit it refuses */
+      if (sent.length > 1) { UI.single = true; syncing = false; return sync(); }
+      S.outbox = S.outbox.filter(o => !ids.has(o.cid));
+      saveState(); derive();
+      toast('One edit couldn’t be saved and was skipped. The rest went through.');
+      throw Object.assign(new Error(`One edit was refused and dropped: ${res.error || 'sync failed'}`), { fatal: true, keepGoing: true });
     }
+    if (!S.outbox.some(o => !ids.has(o.cid))) UI.single = false;
     S.snap = { data: res.data, curriculum: res.curriculum, pushedAt: res.pushedAt, pending: res.pending };
     S.outbox = S.outbox.filter(o => !ids.has(o.cid));
     S.lastSync = Date.now(); UI.err = '';
@@ -178,7 +228,7 @@ async function sync() {
     setStatus(err.fatal ? 'error' : 'offline');
   } finally {
     syncing = false;
-    if (S.source === 'live' && S.outbox.some(o => !ids.has(o.cid)) && UI.status === 'synced') setTimeout(sync, 300);
+    if (S.source === 'live' && S.outbox.some(o => !ids.has(o.cid)) && (UI.status === 'synced' || UI.single)) setTimeout(sync, 300);
   }
 }
 function setStatus(s) {
@@ -347,12 +397,12 @@ function viewToday(L) {
         <span class="grow"><b>${esc(x.label)}</b><small>${esc(x.sub)}</small></span><span class="num">${x.done}/${x.target}</span></button>`).join('')}
     </section>`;
   if (L === 'cover') {
-    return `<div class="screen">${demo}
+    return `<div class="screen">${demo}${autoChip()}
       <div class="hero"><span class="ring xl" style="--p:${dl.items.reduce((a, x) => a + Math.min(x.done, x.target), 0) / Math.max(1, dl.items.reduce((a, x) => a + x.target, 0))};--c:var(--acc)"><span>${dl.complete ? '✓' : dl.left}</span></span>
         <div><b>${dl.complete ? 'Maths done for today' : `${dl.left} to go`}</b><small>${due.length} due · ${fmtMins(week)} this week</small></div></div>
       ${list}</div>`;
   }
-  return `<div class="screen">${demo}
+  return `<div class="screen">${demo}${autoChip()}
     <div class="tiles"><div class="tile"><small>Due</small><b>${due.length}</b></div><div class="tile"><small>Red</small><b style="${red ? `color:${RAG.red.color}` : ''}">${red}</b></div>
       <div class="tile"><small>This week</small><b>${fmtMins(week)}</b></div><div class="tile"><small>Streak</small><b>${streak}</b></div></div>
     ${list}
@@ -380,7 +430,7 @@ function reviewList(L, limit) {
 function viewPractice(L) {
   const seg = `<div class="seg">${[['esat', 'ESAT'], ['bmo', 'BMO'], ['madas', 'MadAsMaths'], ['review', 'Review']].map(([k, l]) => `<button class="${UI.src === k ? 'on' : ''}" data-a="src" data-src="${k}">${l}</button>`).join('')}</div>`;
   const body = UI.src === 'esat' ? esatQuiz(L) : UI.src === 'review' ? `${reviewList(L)}${tally()}` : refList(UI.src);
-  return `<div class="screen">${seg}${body}${L === 'phone' ? statsCard() : ''}</div>`;
+  return `<div class="screen">${seg}${autoChip()}${body}${L === 'phone' ? statsCard() + recentCard() : ''}</div>`;
 }
 function topicState(key) { const t = M.topics.get(key), r = t && review(t); return { rag: tp(key).rag, due: !!(r && r.diff <= 0) }; }
 function newQuestion() {
@@ -402,19 +452,26 @@ function esatQuiz(L) {
       <p class="qtext">${esc(q.q)}</p>
       <div class="opts">${q.opts.map((o, i) => `<button class="opt${done ? (i === q.ans ? ' yes' : i === UI.picked ? ' no' : ' dim') : ''}" data-a="${done ? 'none' : 'answer'}" data-i="${i}"><b>${'ABCDE'[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>
       ${done ? `<div class="sol ${right ? 'yes' : 'no'}"><b>${right ? 'Correct' : UI.picked === -1 ? `Answer ${'ABCDE'[q.ans]}` : `Not quite: ${'ABCDE'[q.ans]}`} · ${fmtSec(UI.secs)}</b><p>${esc(q.sol)}</p></div>
-        <div class="actions"><button class="primary" data-a="next">Next question</button>${t && L !== 'cover' ? `<button data-a="topic" data-key="${esc(t.key)}">Topic</button>` : ''}</div>`
+        <div class="actions"><button class="primary" data-a="next">Next question</button>${t && L !== 'cover' ? `<button data-a="topic" data-key="${esc(t.key)}">Topic</button>` : ''}</div>
+        <button class="link undo" data-a="undo">Didn’t mean to answer? Undo</button>`
       : `<div class="actions"><button class="ghost" data-a="answer" data-i="-1">Show answer</button>${L === 'phone' ? `<button class="ghost" data-a="scratch">${ICON.pen} Scratchpad</button>` : ''}</div>`}
     </section>`;
 }
 function refList(src) {
-  const list = P.nextRefs(D, src, 3);
-  if (!list.length) return '<p class="empty">You’ve worked through the whole list.</p>';
-  return `<p class="hint pad">${src === 'bmo' ? 'BMO Round 1, every Q1 first, then Q2s, then Round 2. Give each a proper go before reading solutions.' : 'MadAsMaths Special Papers: A-level content, much harder questions. One unseen question at a time.'}</p>
-    ${list.map(x => { const st = UI.refTimers[x.ref]; return `<section class="card ref">
-      <div class="card-h"><h2>${esc(x.title)}</h2>${st ? `<span class="clock" data-refclock="${esc(x.ref)}">${fmtSec(Math.round((Date.now() - st) / 1000))}</span>` : ''}</div>
-      <p class="hint">${esc(x.sub)}</p>
-      <div class="actions"><a class="btn ghost" href="${esc(x.url)}" target="_blank" rel="noopener">${ICON.link} Paper</a>${st ? '' : `<button class="ghost" data-a="reftimer" data-ref="${esc(x.ref)}">Start timer</button>`}</div>
-      <div class="results">${['right', 'part', 'wrong'].map(r => `<button class="res ${r}" data-a="refdone" data-ref="${esc(x.ref)}" data-r="${r}">${P.RESULTS[r]}</button>`).join('')}</div></section>`; }).join('')}`;
+  const x = P.currentRef(D, src);
+  if (!x) return '<p class="empty">You’ve worked through the whole list.</p>';
+  const st = (S.refTimers || {})[x.ref];
+  return `<section class="card prob">
+      <div class="k">${esc(x.paper)}</div>
+      <div class="pq">Question ${x.q}<small> of ${x.of}</small></div>
+      <p class="hint">${esc(x.sub)}. ${esc(x.pace)}</p>
+      <a class="btn primary wide" href="${esc(x.url)}" target="_blank" rel="noopener" data-a="refopen" data-ref="${esc(x.ref)}">${ICON.link} Open question ${x.q}</a>
+      <div class="pline">${st ? `<span class="clock" data-refclock="${esc(x.ref)}">${fmtSec(Math.round((Date.now() - st) / 1000))}</span><span class="hint grow">since you opened it</span>` : '<span class="hint grow">Opening it starts the timer</span>'}
+        <button class="ghost" data-a="refnew" data-ref="${esc(x.ref)}">New problem</button></div>
+      <div class="cap">How did it go?</div>
+      <div class="results">${['right', 'part', 'wrong'].map(r => `<button class="res ${r}" data-a="refdone" data-ref="${esc(x.ref)}" data-r="${r}">${P.RESULTS[r]}</button>`).join('')}</div>
+    </section>
+    <p class="hint pad">${src === 'bmo' ? 'Real BMO questions, easier ones first. Solved ones never come back; stuck or skipped ones return after 3 weeks.' : 'Real MadAsMaths Special Paper questions: A-level content, far harder than exam questions.'}</p>`;
 }
 function tally() {
   return `<section class="card"><p class="hint">Rating a due topic counts as a review question. Did one without rating?</p>
@@ -423,18 +480,20 @@ function tally() {
 function statsCard() {
   const st = P.stats(D, { days: 30, src: 'esat' });
   const weak = Object.entries(st.topics).filter(([k, t]) => t.n >= 2 && M.topics.has(k)).map(([k, t]) => ({ t: M.topics.get(k), n: t.n, r: t.right, p: t.right / t.n })).sort((a, b) => a.p - b.p).slice(0, 4);
-  const mins = UI.sessionStart ? Math.max(1, Math.round((Date.now() - UI.sessionStart) / 6e4)) : 0;
   return `<section class="card"><div class="card-h"><h2>ESAT, 30 days</h2><span class="pill">${st.n ? `${Math.round(st.right / st.n * 100)}%` : '–'}</span><span class="hint">pace ${P.PACE}s</span></div>
     ${['M1', 'M2', 'PH'].map(m => { const b = st.by[m] || { n: 0, right: 0, timed: 0, secs: 0 }, p = b.n ? b.right / b.n : 0, avg = b.timed ? Math.round(b.secs / b.timed) : 0;
       return `<div class="stat"><span>${P.MODULES[m]}</span><span class="bar"><i style="width:${p * 100}%;background:${col(p * 10)}"></i></span><span class="num">${b.n ? `${b.right}/${b.n}` : '–'}</span><span class="num ${avg > P.PACE ? 'over' : ''}">${avg ? `${avg}s` : ''}</span></div>`; }).join('')}
-    ${weak.length ? `<p class="hint" style="margin-top:10px">Weakest: ${weak.map(w => `${esc(w.t.name)} (${w.r}/${w.n})`).join(', ')}</p>` : ''}
-    ${mins >= 3 ? `<button class="ghost wide" data-a="logpractice" data-mins="${mins}">Log ${fmtMins(mins)} of practice</button>` : ''}</section>`;
+    ${weak.length ? `<p class="hint" style="margin-top:10px">Weakest: ${weak.map(w => `${esc(w.t.name)} (${w.r}/${w.n})`).join(', ')}</p>` : ''}</section>`;
 }
-function statsPane() {
-  const recent = [...D.practice].sort((a, b) => b.at - a.at).slice(0, 14);
-  return `<div class="screen">${statsCard()}<section class="card"><div class="card-h"><h2>Recent</h2></div>
-    ${recent.length ? recent.map(p => `<div class="row"><span class="pill" style="--pc:${(P.SOURCES[p.src] || P.SOURCES.other).color}">${(P.SOURCES[p.src] || P.SOURCES.other).label}</span><span class="grow ell">${esc(p.title)}</span><span class="res-t ${p.result}">${p.src === 'esat' ? { right: 'Right', wrong: 'Wrong', part: 'Partly', skip: 'Skipped' }[p.result] : P.RESULTS[p.result]}</span></div>`).join('') : '<p class="empty">Nothing yet today.</p>'}</section></div>`;
+function recentCard() {
+  const recent = [...D.practice].sort((a, b) => b.at - a.at).slice(0, 12);
+  return `<section class="card"><div class="card-h"><h2>Recent attempts</h2><span class="hint">✕ deletes one</span></div>
+    ${recent.length ? recent.map(p => `<div class="row"><span class="pill" style="--pc:${(P.SOURCES[p.src] || P.SOURCES.other).color}">${(P.SOURCES[p.src] || P.SOURCES.other).label}</span>
+      <span class="grow ell">${esc(p.title)}<small>${p.date === todayISO() ? 'today' : fmtDate(p.date)}${p.secs ? ` · ${fmtSec(p.secs)}` : ''}</small></span>
+      <span class="res-t ${p.result}">${p.src === 'esat' ? { right: 'Right', wrong: 'Wrong', part: 'Partly', skip: 'Skipped' }[p.result] : p.result === 'skip' ? 'New problem' : P.RESULTS[p.result]}</span>
+      <button class="icon" data-a="pdel" data-id="${esc(p.id)}" aria-label="Delete this attempt">${ICON.close}</button></div>`).join('') : '<p class="empty">Nothing yet.</p>'}</section>`;
 }
+function statsPane() { return `<div class="screen">${statsCard()}${recentCard()}</div>`; }
 
 /* ---------- scratchpad: the right pane when unfolded, a sheet on a phone. Pen or finger; a pen locks out palm touches. ---------- */
 function scratchPane() {
@@ -555,7 +614,7 @@ function paperForm(key) {
       <label>Minutes<input id="pmins" name="mins" type="number" inputmode="numeric" min="1" max="600" placeholder="optional"></label>
       <label>Date<input id="pdate" name="date" type="date" value="${todayISO()}" max="${todayISO()}" required></label>
       <label class="full">Note<input id="pnote" name="note" maxlength="200" placeholder="optional"></label>
-      <div class="full actions"><a class="btn ghost" href="${esc(i.paper.url)}" target="_blank" rel="noopener">${ICON.link} Paper</a><button class="primary" type="submit">Log paper</button></div>
+      <div class="full actions"><a class="btn ghost" href="${esc(i.url)}" target="_blank" rel="noopener">${ICON.link} Paper</a><button class="primary" type="submit">Log paper</button></div>
     </form></section>`;
 }
 
@@ -646,31 +705,53 @@ const ACT = {
     if (!UI.q || UI.picked !== null) return;
     const i = +el.dataset.i, q = UI.q;
     UI.picked = i; UI.secs = Math.round((Date.now() - UI.qStart) / 1000); buzz();
-    logPractice({ src: 'esat', ref: `gen:${q.family}`, title: q.name, topic: M.topics.has(q.topic) ? q.topic : undefined, mod: q.mod, family: q.family, secs: UI.secs, result: i === -1 ? 'skip' : i === q.ans ? 'right' : 'wrong' });
+    UI.lastId = logPractice({ src: 'esat', ref: `gen:${q.family}`, title: q.name, topic: M.topics.has(q.topic) ? q.topic : undefined, mod: q.mod, family: q.family, secs: UI.secs, result: i === -1 ? 'skip' : i === q.ans ? 'right' : 'wrong' },
+      i === -1 ? null : touchKeyFor(q.topic, 'esat'));
+  },
+  undo() {
+    const k = UI.lastTouch, a = S.auto;           /* an accidental tap shouldn't count as study time either */
+    if (k && a && a.touched[k]) { if (--a.touched[k] <= 0) delete a.touched[k]; if (!Object.keys(a.touched).length) S.auto = null; }
+    if (UI.lastId) send({ type: 'practice-del', id: UI.lastId });
+    UI.lastId = null; UI.picked = null; UI.qStart = Date.now() - (UI.secs || 0) * 1000; render(); toast('Taken back');
+  },
+  pdel(el) {
+    const p = D.practice.find(x => x.id === el.dataset.id); if (!p) return;
+    if (UI.confirmDel !== p.id) { UI.confirmDel = p.id; toast(`Tap ✕ again to delete “${p.title}”`); setTimeout(() => { if (UI.confirmDel === p.id) UI.confirmDel = null; }, 4000); return; }
+    UI.confirmDel = null; send({ type: 'practice-del', id: p.id }); toast('Deleted');
+  },
+  autosave() { const m = closeAuto(true); toast(m ? `Logged ${fmtMins(m)}` : 'Nothing to log yet'); render();
   },
   next() { newQuestion(); render(); const c = $('#scratch'); if (c && c._fit) c._fit(); },
   scratch() { openSheet('scratch'); },
   sundo() { UI.strokes.pop(); const c = $('#scratch'); if (c && c._fit) c._fit(); },
   sclear() { UI.strokes = []; const c = $('#scratch'); if (c && c._fit) c._fit(); },
-  reftimer(el) { UI.refTimers[el.dataset.ref] = Date.now(); UI.sheet ? drawSheet() : render(); },
+  refopen(el) {
+    S.refTimers = S.refTimers || {};
+    if (!S.refTimers[el.dataset.ref]) { S.refTimers[el.dataset.ref] = Date.now(); autoTouch('subject:maths'); }
+    saveState(); setTimeout(() => (UI.sheet ? drawSheet() : render()), 300);
+  },
+  refnew(el) {
+    const ref = el.dataset.ref, info = P.refInfo(ref);
+    if (S.refTimers) delete S.refTimers[ref];
+    logPractice({ src: info.src, ref, title: info.title, result: 'skip' });
+    if (UI.sheet) drawSheet();
+  },
   refdone(el) {
-    const ref = el.dataset.ref, info = P.refInfo(ref), st = UI.refTimers[ref];
-    delete UI.refTimers[ref]; buzz();
-    logPractice({ src: info.src, ref, title: info.title, result: el.dataset.r, ...(st ? { secs: Math.round((Date.now() - st) / 1000) } : {}) });
+    const ref = el.dataset.ref, info = P.refInfo(ref), st = (S.refTimers || {})[ref];
+    if (S.refTimers) delete S.refTimers[ref];
+    buzz();
+    logPractice({ src: info.src, ref, title: info.title, result: el.dataset.r, ...(st ? { secs: Math.round((Date.now() - st) / 1000) } : {}) }, 'subject:maths');
     toast(`${info.title}: ${P.RESULTS[el.dataset.r].toLowerCase()}`);
+    if (UI.sheet) drawSheet();
   },
-  tally(el) { buzz(); logPractice({ src: 'review', ref: 'tally', title: 'Review question', result: el.dataset.r }); toast('Counted'); },
-  logpractice(el) {
-    const mins = +el.dataset.mins;
-    send({ type: 'log', entry: { id: uid(), date: todayISO(), subject: 'esat', unit: '', minutes: mins, kind: 'Questions', note: 'Practice on phone', at: Date.now() } });
-    UI.sessionStart = 0; toast(`Logged ${fmtMins(mins)}`);
-  },
+  tally(el) { buzz(); logPractice({ src: 'review', ref: 'tally', title: 'Review question', result: el.dataset.r }, 'subject:maths'); toast('Counted'); },
   rag(el) {
     const k = el.dataset.key, r = el.dataset.rag; buzz();
+    autoTouch(touchKeyFor(k));
     topicOp(k, { rag: tp(k).rag === r && el.closest('.big') ? '' : r });
     toast(`${M.topics.get(k).name}: ${RAG[r].label.toLowerCase()}`);
   },
-  stage(el) { const k = el.dataset.key, s = +el.dataset.stage; topicOp(k, { stage: (tp(k).stage || 0) === s ? s - 1 : s }); },
+  stage(el) { const k = el.dataset.key, s = +el.dataset.stage; if (S.auto) autoTouch(touchKeyFor(k)); topicOp(k, { stage: (tp(k).stage || 0) === s ? s - 1 : s }); },
   topic(el) {
     const k = el.dataset.key;
     if (UI.layout === 'wide' && (UI.tab === 'today' || UI.tab === 'topics')) { UI.sel = k; render(); return; }
@@ -726,7 +807,7 @@ const FORMS = {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   const fn = ACT[el.dataset.a]; if (!fn) return;
-  e.preventDefault();
+  if (el.tagName !== 'A') e.preventDefault();             /* links still open; the action runs alongside */
   try { fn(el, e); } catch (err) { console.error(err); toast('That didn’t work. Your data is safe.'); }
 });
 document.addEventListener('submit', e => {
@@ -763,7 +844,7 @@ setInterval(() => {
     c.textContent = fmtSec(s); c.classList.toggle('over', s > P.PACE);
     const b = $('[data-pace]'); if (b) b.style.width = `${Math.min(100, s / P.PACE * 100)}%`;
   }
-  document.querySelectorAll('[data-refclock]').forEach(x => { const st = UI.refTimers[x.dataset.refclock]; if (st) x.textContent = fmtSec(Math.round((Date.now() - st) / 1000)); });
+  document.querySelectorAll('[data-refclock]').forEach(x => { const st = (S.refTimers || {})[x.dataset.refclock]; if (st) x.textContent = fmtSec(Math.round((Date.now() - st) / 1000)); });
 }, 1000);
 
 /* ---------- start ---------- */
@@ -775,10 +856,12 @@ setInterval(() => {
   UI.status = S.source === 'live' ? 'syncing' : 'demo';
   UI.layout = layoutFor();
   const h = location.hash.slice(1);                 /* #quiz, #papers ... from a shortcut or a bookmark */
-  if (/^[a-z]+$/.test(h)) UI.tab = TABS[UI.layout].some(t => t[0] === h) ? h : (TAB_MAP[UI.layout][h] || 'today');
+  if (['esat', 'bmo', 'madas', 'review'].includes(h)) { UI.src = h; UI.tab = UI.layout === 'cover' ? (h === 'esat' ? 'quiz' : h === 'review' ? 'due' : 'today') : 'practice'; }
+  else if (/^[a-z]+$/.test(h)) UI.tab = TABS[UI.layout].some(t => t[0] === h) ? h : (TAB_MAP[UI.layout][h] || 'today');
+  closeAuto();
   render();
   if (S.source === 'live') sync();
-  const again = () => { if (document.visibilityState === 'visible') sync(); };
+  const again = () => { if (document.visibilityState === 'visible') { closeAuto(); sync(); } };
   document.addEventListener('visibilitychange', again);
   addEventListener('focus', again);
   addEventListener('online', sync);

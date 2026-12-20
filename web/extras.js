@@ -24,8 +24,10 @@ function pxNewQuestion() {
   PX.startedAt = Date.now(); PX.picked = null;
 }
 function pxRecord(entry) {
-  D.practice.push({ id: uid(), date: todayISO(), at: Date.now(), ...entry });
+  const id = uid();
+  D.practice.push({ id, date: todayISO(), at: Date.now(), ...entry });
   markActivity(); persist();
+  return id;
 }
 
 /* ---------- Practice page ---------- */
@@ -71,18 +73,23 @@ function pxEsat() {
     <div class="px-q">${esc(q.q)}</div>
     <div class="px-opts">${q.opts.map((o, i) => `<button class="px-opt${done ? (i === q.ans ? ' px-ok' : i === PX.picked ? ' px-no' : ' dim') : ''}" data-action="${done ? 'noop' : 'px-answer'}" data-i="${i}"><b>${'ABCDE'[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>
     ${done ? `<div class="px-sol ${right ? 'ok' : 'bad'}"><b>${right ? 'Correct' : PX.picked === -1 ? `Skipped · answer ${'ABCDE'[q.ans]}` : `Not quite · answer ${'ABCDE'[q.ans]}`} · ${pxSec(PX.secs)}${PX.secs <= Practice.PACE ? ', inside ESAT pace' : `, ESAT pace is ${Practice.PACE}s`}</b><p>${esc(q.sol)}</p></div>
-      <div class="btnrow"><button class="primary" data-action="px-next">Next question <kbd>Enter</kbd></button>${t ? `<button class="sm ghost" data-action="px-goto" data-topic="${esc(t.key)}">Open topic</button>` : ''}</div>`
+      <div class="btnrow"><button class="primary" data-action="px-next">Next question <kbd>Enter</kbd></button>${t ? `<button class="sm ghost" data-action="px-goto" data-topic="${esc(t.key)}">Open topic</button>` : ''}<span class="grow"></span><button class="sm ghost" data-action="px-undo">Undo, I didn’t answer</button></div>`
     : `<div class="btnrow"><span class="hint">Keys 1–5 or A–E to answer</span><span class="grow"></span><button class="sm ghost" data-action="px-answer" data-i="-1">Skip, show answer</button></div>`}`;
 }
 function pxRefs(src) {
-  const list = Practice.nextRefs(D, src, 3);
-  if (!list.length) return empty('You’ve worked through the whole list. Impressive.');
-  return `<p class="hint" style="margin:12px 0 10px">${src === 'bmo' ? 'BMO Round 1 papers, all the Q1s first, then Q2s and so on, then Round 2. Give each one a proper go before you look at solutions.' : 'MadAsMaths Special Papers: A-level content, much harder questions. Do one unseen question at a time.'}</p>
-    ${list.map(x => { const st = PX.refTimers[x.ref]; return `<div class="px-ref">
-      <div class="grow"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></div>
-      ${st ? `<span class="px-clock" data-ptimer-ref="${esc(x.ref)}">${pxSec(Math.round((Date.now() - st) / 1000))}</span>` : `<button class="sm ghost" data-action="px-ref-start" data-ref="${esc(x.ref)}">▶ Timer</button>`}
-      <button class="sm ghost" data-action="open-link" data-url="${esc(x.url)}">Paper ↗</button>
-      <span class="px-res">${['right', 'part', 'wrong'].map(r => `<button class="sm r-${r}" data-action="px-ref-done" data-ref="${esc(x.ref)}" data-r="${r}">${Practice.RESULTS[r]}</button>`).join('')}</span></div>`; }).join('')}`;
+  const x = Practice.currentRef(D, src);
+  if (!x) return empty('You’ve worked through the whole list. Impressive.');
+  const st = PX.refTimers[x.ref], secs = st ? Math.round((Date.now() - st) / 1000) : 0;
+  return `<div class="px-prob">
+      <div class="px-pk">${esc(x.paper)}</div>
+      <div class="px-pq">Question ${x.q}<small> of ${x.of}</small></div>
+      <p class="hint">${esc(x.sub)}. ${esc(x.pace)}</p>
+      <div class="btnrow"><button class="primary" data-action="px-ref-open" data-ref="${esc(x.ref)}" data-url="${esc(x.url)}">Open question ${x.q} ↗</button>
+        ${st ? `<span class="px-clock" data-ptimer-ref="${esc(x.ref)}">${pxSec(secs)}</span>` : '<span class="hint">opening it starts the timer</span>'}
+        <span class="grow"></span><button class="sm ghost" data-action="px-ref-new" data-ref="${esc(x.ref)}">New problem</button></div>
+      <div class="px-done"><span class="hint">How did it go?</span>${['right', 'part', 'wrong'].map(r => `<button class="sm r-${r}" data-action="px-ref-done" data-ref="${esc(x.ref)}" data-r="${r}">${Practice.RESULTS[r]}</button>`).join('')}</div>
+    </div>
+    <p class="hint" style="margin-top:12px">${src === 'bmo' ? 'Real BMO questions, easier ones first. Solved ones never come back; stuck or skipped ones return after 3 weeks.' : 'Real MadAsMaths Special Paper questions: A-level content, much harder than exam questions. Great for the top grades.'}</p>`;
 }
 function pxReview() {
   const due = dueTopics().slice(0, 8);
@@ -174,7 +181,7 @@ function pxPaperModal(key) {
       <label>Marks<input type="number" name="got" min="0" step="0.5" required autofocus></label>
       <label>Out of<input type="number" name="max" min="0.5" step="0.5" value="${info.paper.max}" required></label>
       <label class="wide">Note <small>(optional)</small><input name="note" maxlength="200" placeholder="e.g. ran out of time on Q12"></label>
-      <div class="wide right"><button type="button" class="ghost" data-action="open-link" data-url="${esc(info.paper.url)}">Find the paper ↗</button><button class="primary" type="submit">${prev.length ? 'Log another attempt' : 'Log paper'}</button></div>
+      <div class="wide right"><button type="button" class="ghost" data-action="open-link" data-url="${esc(info.url)}">${info.url === info.paper.url ? 'Find the paper' : 'Open the paper'} ↗</button><button class="primary" type="submit">${prev.length ? 'Log another attempt' : 'Log paper'}</button></div>
     </form>`);
   const inp = PX.modal.el.querySelector('input[name=got]'); if (inp) inp.focus();
 }
@@ -195,19 +202,34 @@ Object.assign(ACTIONS, {
     if (!PX.q || PX.picked !== null) return;
     const i = +el.dataset.i, q = PX.q;
     PX.picked = i; PX.secs = Math.round((Date.now() - PX.startedAt) / 1000);
-    pxRecord({ src: 'esat', ref: `gen:${q.family}`, title: q.name, topic: q.topic, mod: q.mod, family: q.family, secs: PX.secs,
+    PX.lastId = pxRecord({ src: 'esat', ref: `gen:${q.family}`, title: q.name, topic: q.topic, mod: q.mod, family: q.family, secs: PX.secs,
       result: i === -1 ? 'skip' : i === q.ans ? 'right' : 'wrong' });
     if (i !== -1 && TOPICS.has(q.topic)) autoTouch(q.topic, true);
     render();
   },
   'px-next'() { pxNewQuestion(); render(); },
   'px-goto'(el) { goToUnit(TOPICS.get(el.dataset.topic).unit.key, el.dataset.topic); },
-  'px-ref-start'(el) { PX.refTimers[el.dataset.ref] = Date.now(); render(); },
+  'px-ref-open'(el) {
+    if (!PX.refTimers[el.dataset.ref]) PX.refTimers[el.dataset.ref] = Date.now();
+    ACTIONS['open-link'](el); render();
+  },
+  'px-ref-new'(el) {
+    const ref = el.dataset.ref, info = Practice.refInfo(ref);
+    pxRecord({ src: info.src, ref, title: info.title, result: 'skip' });
+    delete PX.refTimers[ref]; render();
+  },
   'px-ref-done'(el) {
-    const ref = el.dataset.ref, info = Practice.refInfo(ref), st = PX.refTimers[ref];
-    pxRecord({ src: info.src, ref, title: info.title, result: el.dataset.r, ...(st ? { secs: Math.round((Date.now() - st) / 1000) } : {}) });
+    const ref = el.dataset.ref, info = Practice.refInfo(ref), st = PX.refTimers[ref], secs = st ? Math.round((Date.now() - st) / 1000) : 0;
+    pxRecord({ src: info.src, ref, title: info.title, result: el.dataset.r, ...(secs ? { secs } : {}) });
+    /* the time spent counts as study, unless a manual session is already timing it */
+    if (secs >= 120 && !D.settings.timer) D.log.push({ id: uid(), date: todayISO(), subject: 'maths', unit: '', kind: 'Questions', auto: true, minutes: Math.round(secs / 60), note: info.title, at: Date.now() });
     delete PX.refTimers[ref];
-    render(); toast(`${info.title}: ${Practice.RESULTS[el.dataset.r].toLowerCase()}`);
+    persist(); render(); toast(`${info.title}: ${Practice.RESULTS[el.dataset.r].toLowerCase()}${secs >= 120 ? `, ${fmtMins(Math.round(secs / 60))} logged` : ''}`);
+  },
+  'px-undo'() {
+    const i = D.practice.findIndex(p => p.id === PX.lastId);
+    if (i >= 0) D.practice.splice(i, 1);
+    PX.picked = null; PX.startedAt = Date.now() - (PX.secs || 0) * 1000; persist(); render(); toast('Taken back');
   },
   'px-tally'(el) { pxRecord({ src: 'review', ref: 'tally', title: 'Review question', result: el.dataset.r }); render(); },
   'px-del'(el) {

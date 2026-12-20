@@ -14,9 +14,13 @@ It picks a layout from the screen it's on, so it changes as the Fold opens and c
 
 Settings can force a layout. Swipe back closes sheets and chapters on Android.
 
+## Time logging
+
+I don't log sessions by hand. Like the desktop app, answering questions and rating topics starts a session in the background, and once I've stopped for 45 minutes it logs the time (start to last activity, plus 5 minutes) against the chapters I worked on. A chip on Today shows it running, with Save now.
+
 ## Sync
 
-With no connector set up it runs on the demo data, and edits stay on the phone. To use my real data, open Settings (the sync chip, top right) and enter the connector URL and the `APP_KEY` secret. Edits are saved on the phone straight away, sent to the connector when there's signal, and applied by the desktop app next time it's open, the same way as edits made through the chat connector.
+With no connector set up it runs on the demo data, and edits stay on the phone. To use my real data, open Settings (the sync chip, top right) and enter the connector URL and the `APP_KEY` secret. Edits are saved on the phone straight away, sent to the connector when there's signal (if the connector refuses one, the others still go through), and applied by the desktop app next time it's open, the same way as edits made through the chat connector.
 
 ## Hosting
 

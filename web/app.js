@@ -1735,6 +1735,8 @@ function applyRemote(ops) {
     } else if (op.type === 'practice') {
       if (!D.practice.some(e => e.id === op.entry.id)) D.practice.push(op.entry);
       markActivity(op.entry.date);
+    } else if (op.type === 'practice-del') {
+      D.practice = D.practice.filter(e => e.id !== op.id);
     } else if (op.type === 'daily') {
       D.settings.daily = { ...op.targets };
     }

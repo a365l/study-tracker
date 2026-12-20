@@ -471,33 +471,68 @@
     return { ...out, family: f.id, mod: f.mod, topic: f.topic, name: f.name, seed, letters: 'ABCDE' };
   }
 
-  /* ---------- reference problems: BMO and MadAsMaths ---------- */
+  /* ---------- reference problems: BMO and MadAsMaths ----------
+     One specific question at a time, with a direct link to its paper. The pick comes from the
+     practice log, so it stays put between visits and is the same on the PC and the phone, until
+     you finish it or ask for a new one (logged as a skip). Order: a seeded shuffle that leans
+     towards the easier end first (BMO says earlier questions tend to be easier), mixing in harder
+     ones as you go. Solved questions never come back; skipped or stuck ones return after 3 weeks. */
   const BMO1_URL = 'https://ukmt.org.uk/competition-papers/jsf/jet-engine:free-past-papers/tax/challenge-type:78/#free-past-paper-anchor';
   const BMO2_URL = 'https://ukmt.org.uk/competition-papers/jsf/jet-engine:free-past-papers/tax/challenge-type:79/#free-past-paper-anchor';
+  const UK = 'https://ukmt.org.uk/wp-content/uploads/';
+  /* question papers, from UKMT's free past papers page (checked Dec 2026; their 2018 Round 2 link points at Round 1, so it is left out) */
+  const BMO1_PDF = {
+    2026: '2026/11/BMO1_Paper_2026.pdf', 2025: '2025/11/BMO1_Paper_2025.pdf', 2024: '2024/11/BMO1-2024-Paper-1.pdf', 2023: '2023/12/BMO1-2023-Paper.pdf',
+    2022: '2023/08/BMO1-2022-Paper-.pdf', 2021: '2023/08/BMO1-2021-Paper.pdf', 2020: '2023/08/BMO1_paper_2020-1.pdf', 2019: '2023/08/bmo1-2020-1.pdf', 2018: '2023/08/bmo1-2018.pdf',
+  };
+  const BMO2_PDF = {   /* Round 2 is sat in January: keyed by the year it was sat */
+    2026: '2026/01/BMO2_Paper_2026.pdf', 2025: '2025/01/BMO2_2025_Paper.pdf', 2024: '2024/06/BMO2-2024-Question-Paper.pdf', 2023: '2023/08/BMO2-2023-Paper.pdf',
+    2022: '2023/08/BMO2-2022-Paper.pdf', 2021: '2023/08/bmo2-2021-question-paper.pdf', 2020: '2023/08/bmo2-2020.pdf', 2019: '2023/08/bmo2-2019.pdf',
+  };
   const MADAS_SP_URL = 'https://www.madasmaths.com/archive_iygb_practice_papers_sp_practice_papers.html';
   const MADAS_SPX_URL = 'https://www.madasmaths.com/archive_iygb_practice_papers_spx_practice_papers.html';
+  const MADAS_PDF = (kind, L) => `https://www.madasmaths.com/archive/iygb_practice_papers/${kind}_practice_papers/${kind}_${L}.pdf`;
   const YEARS = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => b - i);
   const LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
 
-  /* BMO1: work up a ladder, all the Q1s first, then Q2s, newest year first. */
   const BMO = [];
-  for (let q = 1; q <= 6; q++) for (const y of YEARS(2018, 2025)) BMO.push({ ref: `bmo1/${y}/${q}`, src: 'bmo', title: `BMO1 ${y} Q${q}`, sub: q <= 2 ? 'Round 1 · warm-up end' : q <= 4 ? 'Round 1 · middle' : 'Round 1 · hard end', url: BMO1_URL, level: q });
-  for (let q = 1; q <= 4; q++) for (const y of YEARS(2018, 2025)) BMO.push({ ref: `bmo2/${y}/${q}`, src: 'bmo', title: `BMO2 ${y} Q${q}`, sub: 'Round 2 · stretch', url: BMO2_URL, level: 5 + q });
-  BMO.sort((a, b) => a.level - b.level);
-  /* MadAsMaths Special Papers (A-level syllabus, harder than exam questions), then the SPX extension papers. */
-  const MADAS = [];
-  for (const L of LETTERS) MADAS.push({ ref: `madas/sp-${L}`, src: 'madas', title: `MadAsMaths Special Paper ${L.toUpperCase()}`, sub: 'Pick any unseen question from the paper', url: MADAS_SP_URL });
-  for (const L of LETTERS) MADAS.push({ ref: `madas/spx-${L}`, src: 'madas', title: `MadAsMaths SPX Paper ${L.toUpperCase()}`, sub: 'Extension paper · any unseen question', url: MADAS_SPX_URL });
-  const BANK = { bmo: BMO, madas: MADAS };
-
-  /* Next problems you haven't solved, in ladder order. A paper-level MadAsMaths ref counts as used after 4 attempts. */
-  function nextRefs(data, src, n = 2) {
-    const tries = {};
-    for (const p of data.practice || []) if (p.src === src) tries[p.ref] = (tries[p.ref] || 0) + 1;
-    const solved = new Set((data.practice || []).filter(p => p.src === src && (p.result === 'right' || p.result === 'skip')).map(p => p.ref));
-    return BANK[src].filter(x => !solved.has(x.ref) && !(src === 'madas' && tries[x.ref] >= 4)).slice(0, n);
+  for (const [y, f] of Object.entries(BMO1_PDF)) for (let q = 1; q <= 6; q++) {
+    BMO.push({ ref: `bmo1/${y}/${q}`, src: 'bmo', title: `BMO1 ${y} Q${q}`, paper: `BMO Round 1 · ${y}`, q, of: 6,
+      sub: q <= 2 ? 'Round 1, an easier question' : q <= 4 ? 'Round 1, middle of the paper' : 'Round 1, a hard one', pace: 'About 35 minutes each in the real thing (3½ hours for 6).',
+      url: UK + f, page: BMO1_URL, band: q <= 2 ? 0 : q <= 4 ? 1 : 2 });
   }
-  const refInfo = ref => [...BMO, ...MADAS].find(x => x.ref === ref);
+  for (const [y, f] of Object.entries(BMO2_PDF)) for (let q = 1; q <= 4; q++) {
+    BMO.push({ ref: `bmo2/${y}/${q}`, src: 'bmo', title: `BMO2 ${y} Q${q}`, paper: `BMO Round 2 · ${y}`, q, of: 4,
+      sub: 'Round 2, invitation level', pace: 'About 50 minutes each in the real thing (3½ hours for 4).', url: UK + f, page: BMO2_URL, band: q <= 2 ? 2.5 : 3.5 });
+  }
+  /* MadAsMaths Special Papers: A-level Maths and Further Maths content, far harder than exam questions. 20 questions per paper. */
+  const MADAS = [];
+  for (const [kind, name, page, extra] of [['sp', 'Special Paper', MADAS_SP_URL, 0], ['spx', 'Extension Paper', MADAS_SPX_URL, 1]]) {
+    for (const L of LETTERS) for (let q = 1; q <= 20; q++) {
+      MADAS.push({ ref: `madas/${kind}-${L}/${q}`, src: 'madas', title: `MadAsMaths ${kind.toUpperCase()}-${L.toUpperCase()} Q${q}`, paper: `MadAsMaths ${name} ${L.toUpperCase()}`, q, of: 20,
+        sub: kind === 'sp' ? 'A-level content, exam questions turned up a notch' : 'Extension paper, A-level and Further Maths content',
+        pace: 'No set time. Give it a real go, 10 to 25 minutes, before looking anything up.', url: MADAS_PDF(kind, L), page, band: (q <= 7 ? 0 : q <= 14 ? 1 : 2) + extra });
+    }
+  }
+  const BANK = { bmo: BMO, madas: MADAS };
+  /* fixed shuffle per source: easier bands lead, with neighbouring bands mixed in */
+  const ORDER = {};
+  for (const [src, list] of Object.entries(BANK)) {
+    const r = rng(`order-${src}-v1`);
+    ORDER[src] = list.map(x => ({ x, k: x.band + r() * 1.6 })).sort((a, b) => a.k - b.k).map(o => o.x);
+  }
+  const REST_DAYS = 21;
+  function nextRefs(data, src, n = 2, now = Date.now()) {
+    const solved = new Set(), recent = new Set(), since = isoDate(now - REST_DAYS * 864e5);
+    for (const p of data.practice || []) {
+      if (p.src !== src) continue;
+      if (p.result === 'right') solved.add(p.ref);
+      else if (p.date >= since) recent.add(p.ref);
+    }
+    return ORDER[src].filter(x => !solved.has(x.ref) && !recent.has(x.ref)).slice(0, n);
+  }
+  const currentRef = (data, src) => nextRefs(data, src, 1)[0] || null;
+  const refInfo = ref => BMO.find(x => x.ref === ref) || MADAS.find(x => x.ref === ref) || null;
 
   /* ---------- past papers ---------- */
   const PMT_MATHS = 'https://www.physicsandmathstutor.com/maths-revision/a-level-edexcel/papers/';
@@ -531,15 +566,17 @@
       note: 'Oxford now uses ESAT, but old PAT papers are excellent harder maths and physics practice.',
       years: YEARS(2009, 2023).map(String), papers: [{ id: 'PAT', name: 'Paper', max: 100, url: PAT_URL }] },
     { id: 'bmo', name: 'BMO', board: 'UKMT British Mathematical Olympiad', subject: 'other', color: '#c8ff4d',
-      note: 'Each question is marked out of 10.',
-      years: YEARS(2018, 2025).map(String), papers: [{ id: 'R1', name: 'Round 1', max: 60, url: BMO1_URL }, { id: 'R2', name: 'Round 2', max: 40, url: BMO2_URL }] },
+      note: 'Each question is marked out of 10. Round 2 is sat in the January after Round 1.',
+      years: YEARS(2018, 2026).map(String), papers: [{ id: 'R1', name: 'Round 1', max: 60, url: BMO1_URL }, { id: 'R2', name: 'Round 2', max: 40, url: BMO2_URL }],
+      links: Object.fromEntries([...Object.entries(BMO1_PDF).map(([y, f]) => [`${y}/R1`, UK + f]), ...Object.entries(BMO2_PDF).map(([y, f]) => [`${y}/R2`, UK + f])]) },
   ];
   function ESAP() { return ESAT_PREP; }
   const paperKey = (g, y, p) => `${g}/${y}/${p}`;
   function paperInfo(key) {
     const [g, y, p] = String(key || '').split('/');
     const group = PAPERS.find(x => x.id === g), paper = group && group.papers.find(x => x.id === p);
-    return group && paper && group.years.includes(y) ? { group, paper, year: y, title: `${group.name} ${y} ${paper.name}` } : null;
+    return group && paper && group.years.includes(y)
+      ? { group, paper, year: y, title: `${group.name} ${y} ${paper.name}`, url: (group.links && group.links[`${y}/${p}`]) || paper.url } : null;
   }
   const paperAttempts = (data, key) => (data.scores || []).filter(s => s.paper === key).sort((a, b) => (a.date < b.date ? -1 : 1));
 
@@ -602,7 +639,7 @@
 
   root.Practice = {
     FAMILIES, MODULES, PACE, SOURCES, RESULTS, PAPERS, BANK, DEFAULT_TARGETS,
-    rng, chooseFamily, question, nextRefs, refInfo, paperKey, paperInfo, paperAttempts,
+    rng, chooseFamily, question, nextRefs, currentRef, refInfo, paperKey, paperInfo, paperAttempts,
     targets, reviewTarget, daily, dailyStreak, stats, isoDate,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

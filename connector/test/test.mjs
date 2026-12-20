@@ -145,4 +145,8 @@ ok(!(await (await app('ops', { ops: [{ type: 'daily', targets: { review: -1 } }]
 const ov3 = (await tool('get_overview')).content[0].text;
 ok(/ESAT questions: 1\/3/.test(ov3) && !/MadAsMaths: /.test(ov3), 'phone targets apply, zero target hides the item');
 
+const del = await (await app('ops', { ops: [{ type: 'practice-del', id: 'p1', cid: 'c12' }] })).json();
+ok(del.ok && !del.data.practice.some(p => p.id === 'p1'), 'phone can delete an attempt');
+ok((await (await sync('/sync/ops?after=0')).json()).ops.some(o => o.type === 'practice-del' && o.id === 'p1'), 'delete reaches the PC queue');
+
 console.log(`all ${passed} checks passed`);

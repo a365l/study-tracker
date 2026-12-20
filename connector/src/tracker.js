@@ -84,6 +84,7 @@ export function applyOp(data, op) {
   } else if (op.type === 'log' && !data.log.some(e => e.id === op.entry.id)) data.log.push(op.entry);
   else if (op.type === 'score' && !data.scores.some(e => e.id === op.entry.id)) data.scores.push(op.entry);
   else if (op.type === 'practice') { data.practice = data.practice || []; if (!data.practice.some(e => e.id === op.entry.id)) data.practice.push(op.entry); }
+  else if (op.type === 'practice-del') data.practice = (data.practice || []).filter(e => e.id !== op.id);
   else if (op.type === 'daily') data.settings = { ...(data.settings || {}), daily: { ...op.targets } };
 }
 
@@ -519,6 +520,10 @@ export async function appOps(storage, body, { now, tz }) {
       const r = practiceEntry(o.entry, model, today, now);
       if (r.error) return errors.push(`#${i + 1}: ${r.error}`);
       return ops.push({ type: 'practice', entry: r.entry, at, cid });
+    }
+    if (o.type === 'practice-del') {
+      if (typeof o.id !== 'string' || !o.id || o.id.length > 40) return errors.push(`#${i + 1}: bad id`);
+      return ops.push({ type: 'practice-del', id: o.id, at, cid });
     }
     if (o.type === 'daily') {
       const r = dailyTargets(o.targets);
