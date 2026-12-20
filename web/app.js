@@ -62,7 +62,7 @@ const ragFromNumber = n => (n >= 7 ? 'green' : n >= 4 ? 'amber' : n > 0 ? 'red' 
 const LOOKAHEAD = 2;                 /* chapters shown ahead of what you've been taught */
 const OTHER = { id: 'other', name: 'Other', color: '#8a93a8', papers: {}, courses: [] };
 const DATA_VERSION = 1;
-const EXAM_LABEL = { maths: 'Edexcel A level maths', further: 'Edexcel A level further maths', physics: 'OCR A level physics' };
+const EXAM_LABEL = { maths: 'Edexcel A level maths', further: 'Edexcel A level further maths', physics: 'OCR A level physics', esat: 'ESAT' };
 
 /* ---------- state ---------- */
 let CUR = [];                  // raw curriculum files
@@ -90,7 +90,7 @@ function migrate(d) {
   out.settings = { ...f.settings, ...(d.settings || {}) };
   out.settings.open = out.settings.open || {};
   out.settings.collapsed = out.settings.collapsed || {};
-  for (const k of ['log', 'scores', 'exams', 'trend', 'trash']) if (!Array.isArray(out[k])) out[k] = [];
+  for (const k of ['log', 'scores', 'exams', 'trend', 'trash', 'practice']) if (!Array.isArray(out[k])) out[k] = [];
   for (const k of ['units', 'topics', 'activity', 'links']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
   /* 1-10 ratings become RAG: 1-3 red, 4-6 amber, 7-10 green. The old number is left in place, unused. */
   for (const t of Object.values(out.topics)) if (t && t.conf && !t.rag) t.rag = ragFromNumber(t.conf);
@@ -1153,6 +1153,7 @@ function renderNav() {
     + '<div class="nav-cap">Subjects</div>'
     + Object.values(SUBJ).map(s => item(`subject:${s.id}`, s.name, `<i class="dot" style="background:${s.color}"></i>`, unitsFor(s.id, 0).reduce((a, u) => a + ((reviewState(u) || {}).dueCount || 0), 0))).join('')
     + '<div class="nav-cap">Track</div>'
+    + (typeof practiceNav === 'function' ? practiceNav(item) : '')
     + item('log', 'Study log', ICON.log) + item('scores', 'Scores', ICON.scores) + item('settings', 'Settings', ICON.settings);
   const t = D.settings.timer;
   $('#sideTimer').innerHTML = t ? `<button class="side-timer" data-action="nav" data-view="today"><i></i><span data-timer>${fmtClock(Date.now() - t.start)}</span><small>studying</small></button>` : '';
@@ -1180,7 +1181,9 @@ function renderNow() {
   const caret = focusId && typeof active.selectionStart === 'number' ? active.selectionStart : null;
   renderNav();
   const html = view === 'today' ? viewToday() : view === 'overview' ? viewOverview() : view.startsWith('subject:') ? viewSubject(view.slice(8))
-    : view === 'log' ? viewLog() : view === 'scores' ? viewScores() : view === 'settings' ? viewSettings() : (D.settings.view = 'today', viewToday());
+    : view === 'log' ? viewLog() : view === 'scores' ? viewScores() : view === 'settings' ? viewSettings()
+    : view === 'practice' && typeof viewPractice === 'function' ? viewPractice() : view === 'papers' && typeof viewPapers === 'function' ? viewPapers()
+    : (D.settings.view = 'today', viewToday());
   const banner = UI.warning ? `<div class="banner"><span>${esc(UI.warning)}</span><button class="sm" data-action="nav" data-view="settings">Open backups</button><button class="icon" data-action="dismiss-warning">✕</button></div>` : '';
   $('#view').innerHTML = banner + html;
   main.scrollTop = sameView ? scroll : 0;
@@ -1197,6 +1200,7 @@ function drawStatic() {
   if (v === 'overview' && $('#cv-progress')) Visuals.lineChart($('#cv-progress'), { series: progressSeries(), empty: 'This fills in as you use the tracker over a few days.' });
   if (v === 'log' && $('#cv-weeks')) Visuals.stackedBars($('#cv-weeks'), weeksData());
   if (v === 'scores' && $('#cv-scores')) Visuals.lineChart($('#cv-scores'), { series: scoreSeries(), empty: 'Add scores on at least two different days to see a chart.' });
+  if ((v === 'practice' || v === 'papers') && typeof drawPractice === 'function') drawPractice(v);
 }
 function goToUnit(key, topicKey) {
   const u = UNITS.get(key); if (!u) return;
@@ -1728,6 +1732,11 @@ function applyRemote(ops) {
     } else if (op.type === 'log' || op.type === 'score') {
       const list = op.type === 'log' ? D.log : D.scores;
       if (!list.some(e => e.id === op.entry.id)) list.push(op.entry);
+    } else if (op.type === 'practice') {
+      if (!D.practice.some(e => e.id === op.entry.id)) D.practice.push(op.entry);
+      markActivity(op.entry.date);
+    } else if (op.type === 'daily') {
+      D.settings.daily = { ...op.targets };
     }
     D.sync.appliedSeq = op.seq; n++;
   }

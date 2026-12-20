@@ -1,0 +1,191 @@
+{
+  "id": "esat",
+  "name": "ESAT",
+  "board": "UAT-UK ESAT (Maths 1, Maths 2, Physics)",
+  "color": "#ff9f43",
+  "source": "Built from the section headings of the official ESAT content specification (UAT-UK, 2024). Topic names are summaries of each section, not the spec's wording. Each module is 27 multiple-choice questions in 40 minutes, no calculator. Engineering applicants sit Maths 1 + Maths 2 + Physics.",
+  "papers": {
+    "M1": "Mathematics 1",
+    "M2": "Mathematics 2",
+    "PH": "Physics"
+  },
+  "courses": [
+    {
+      "id": "m1",
+      "name": "Mathematics 1",
+      "units": [
+        { "id": "units", "name": "M1 Units", "year": 1, "papers": ["M1"], "spec": "M1",
+          "topics": [
+            { "id": "conversions", "name": "Standard units and converting between them (area, volume, time)" },
+            { "id": "compound", "name": "Compound units: speed, density, pressure, rates" }
+          ] },
+        { "id": "number", "name": "M2 Number", "year": 1, "papers": ["M1"], "spec": "M2",
+          "topics": [
+            { "id": "primes", "name": "Primes, factors, HCF and LCM" },
+            { "id": "listing", "name": "Systematic listing and counting (product rule)" },
+            { "id": "indices", "name": "Powers, roots and index laws" },
+            { "id": "standard-form", "name": "Standard form" },
+            { "id": "fdp", "name": "Fractions, decimals, percentages and recurring decimals" },
+            { "id": "surds", "name": "Exact calculation with surds and π, rationalising" },
+            { "id": "bounds", "name": "Rounding, bounds, error intervals and estimation" }
+          ] },
+        { "id": "ratio", "name": "M3 Ratio and proportion", "year": 1, "papers": ["M1"], "spec": "M3",
+          "topics": [
+            { "id": "ratio", "name": "Ratio notation and sharing in a ratio" },
+            { "id": "proportion", "name": "Direct and inverse proportion (algebraic and graphs)" },
+            { "id": "percent-change", "name": "Percentage change, reverse percentages, compound growth" },
+            { "id": "scale", "name": "Scale factors, maps and rates of change" }
+          ] },
+        { "id": "algebra", "name": "M4 Algebra", "year": 1, "papers": ["M1"], "spec": "M4",
+          "topics": [
+            { "id": "manipulation", "name": "Expanding, factorising and simplifying (incl. algebraic fractions)" },
+            { "id": "rearranging", "name": "Rearranging formulae and substitution" },
+            { "id": "linear-graphs", "name": "Straight lines: gradient, intercept, parallel and perpendicular" },
+            { "id": "quadratics", "name": "Quadratics: roots, completing the square, turning points" },
+            { "id": "graphs", "name": "Recognising and sketching graphs (cubic, reciprocal, exponential)" },
+            { "id": "simultaneous", "name": "Simultaneous equations (linear and linear/quadratic)" },
+            { "id": "inequalities", "name": "Linear and quadratic inequalities" },
+            { "id": "sequences", "name": "Sequences and nth term" },
+            { "id": "functions", "name": "Functions, composite and inverse functions" }
+          ] },
+        { "id": "geometry", "name": "M5 Geometry", "year": 1, "papers": ["M1"], "spec": "M5",
+          "topics": [
+            { "id": "angles", "name": "Angle facts, polygons and congruence" },
+            { "id": "similarity", "name": "Similarity: lengths, areas and volumes" },
+            { "id": "pythagoras-trig", "name": "Pythagoras and right-angled trig in 2D and 3D, exact values" },
+            { "id": "circles", "name": "Circle theorems" },
+            { "id": "area-volume", "name": "Perimeter, area, surface area and volume (incl. sectors)" },
+            { "id": "bearings", "name": "Bearings, plans, elevations and constructions" },
+            { "id": "vectors", "name": "Vectors and geometric proof" }
+          ] },
+        { "id": "statistics", "name": "M6 Statistics", "year": 1, "papers": ["M1"], "spec": "M6",
+          "topics": [
+            { "id": "averages", "name": "Mean, median, mode and range (incl. grouped estimates)" },
+            { "id": "diagrams", "name": "Histograms, cumulative frequency, box plots, quartiles" },
+            { "id": "scatter", "name": "Scatter graphs and correlation" }
+          ] },
+        { "id": "probability", "name": "M7 Probability", "year": 1, "papers": ["M1"], "spec": "M7",
+          "topics": [
+            { "id": "basic", "name": "Probability scale, expected frequency, exhaustive outcomes" },
+            { "id": "combined", "name": "Combined events: tree diagrams, independent and dependent" },
+            { "id": "conditional", "name": "Venn diagrams, two-way tables and conditional probability" }
+          ] }
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "Mathematics 2",
+      "units": [
+        { "id": "algebra-functions", "name": "MM1 Algebra and functions", "year": 1, "papers": ["M2"], "spec": "MM1",
+          "topics": [
+            { "id": "indices-surds", "name": "Rational indices and surds" },
+            { "id": "discriminant", "name": "Quadratics, completing the square and the discriminant" },
+            { "id": "simultaneous", "name": "Simultaneous equations (one linear, one quadratic)" },
+            { "id": "inequalities", "name": "Linear and quadratic inequalities" },
+            { "id": "polynomials", "name": "Polynomials: factor theorem, remainder theorem, division" },
+            { "id": "functions", "name": "Functions: one-to-one, many-to-one, domain and range" }
+          ] },
+        { "id": "sequences-series", "name": "MM2 Sequences and series", "year": 1, "papers": ["M2"], "spec": "MM2",
+          "topics": [
+            { "id": "sequences", "name": "Sequences: nth term and recurrence relations" },
+            { "id": "arithmetic", "name": "Arithmetic series and sum of the first n integers" },
+            { "id": "geometric", "name": "Finite geometric series" },
+            { "id": "binomial", "name": "Binomial expansion of (a + bx)^n" }
+          ] },
+        { "id": "coordinate-geometry", "name": "MM3 Coordinate geometry", "year": 1, "papers": ["M2"], "spec": "MM3",
+          "topics": [
+            { "id": "lines", "name": "Straight lines: gradients, midpoints, distances, perpendiculars" },
+            { "id": "circles", "name": "Circle equations and completing the square" },
+            { "id": "circle-properties", "name": "Tangents, chords and circle properties in coordinates" }
+          ] },
+        { "id": "trigonometry", "name": "MM4 Trigonometry", "year": 1, "papers": ["M2"], "spec": "MM4",
+          "topics": [
+            { "id": "sine-cosine-rule", "name": "Sine rule, cosine rule and ½ab sin C" },
+            { "id": "radians", "name": "Radians, arc length, sector and segment area" },
+            { "id": "exact-values", "name": "Exact values, graphs, symmetry and periodicity" },
+            { "id": "identities", "name": "tan = sin/cos and sin² + cos² = 1" },
+            { "id": "equations", "name": "Solving trig equations in an interval" }
+          ] },
+        { "id": "exp-log", "name": "MM5 Exponentials and logarithms", "year": 1, "papers": ["M2"], "spec": "MM5",
+          "topics": [
+            { "id": "graphs", "name": "y = a^x and its graph" },
+            { "id": "laws", "name": "Laws of logarithms" },
+            { "id": "equations", "name": "Solving a^x = b and equations reducible to it" }
+          ] },
+        { "id": "differentiation", "name": "MM6 Differentiation", "year": 1, "papers": ["M2"], "spec": "MM6",
+          "topics": [
+            { "id": "gradient", "name": "Derivative as gradient, differentiating x^n and sums" },
+            { "id": "tangents", "name": "Tangents and normals" },
+            { "id": "stationary", "name": "Stationary points, increasing and decreasing functions" },
+            { "id": "second-derivative", "name": "Second derivative and nature of stationary points" }
+          ] },
+        { "id": "integration", "name": "MM7 Integration", "year": 1, "papers": ["M2"], "spec": "MM7",
+          "topics": [
+            { "id": "integrals", "name": "Definite and indefinite integrals of x^n" },
+            { "id": "area", "name": "Area between a curve and an axis (vs the integral)" },
+            { "id": "trapezium", "name": "Trapezium rule, over- or underestimate" }
+          ] },
+        { "id": "graphs", "name": "MM8 Graphs of functions", "year": 1, "papers": ["M2"], "spec": "MM8",
+          "topics": [
+            { "id": "sketching", "name": "Sketching common functions" },
+            { "id": "transformations", "name": "Transformations of y = f(x)" },
+            { "id": "parameters", "name": "Effect of m, c and a, b, c on lines and quadratics" },
+            { "id": "shape", "name": "Using differentiation to find the shape of a graph" }
+          ] }
+      ]
+    },
+    {
+      "id": "physics",
+      "name": "Physics",
+      "units": [
+        { "id": "electricity", "name": "P1 Electricity", "year": 1, "papers": ["PH"], "spec": "P1",
+          "topics": [
+            { "id": "electrostatics", "name": "Electrostatics" },
+            { "id": "circuits", "name": "Circuits: current, charge, p.d., resistance" },
+            { "id": "series-parallel", "name": "Series and parallel circuits" },
+            { "id": "power", "name": "Electrical power and energy" }
+          ] },
+        { "id": "magnetism", "name": "P2 Magnetism", "year": 1, "papers": ["PH"], "spec": "P2",
+          "topics": [
+            { "id": "magnets", "name": "Magnets and magnetic fields from currents" },
+            { "id": "motor", "name": "The motor effect (F = BIL)" },
+            { "id": "induction", "name": "Electromagnetic induction" },
+            { "id": "transformers", "name": "Transformers" }
+          ] },
+        { "id": "mechanics", "name": "P3 Mechanics", "year": 1, "papers": ["PH"], "spec": "P3",
+          "topics": [
+            { "id": "kinematics", "name": "Kinematics: suvat and motion graphs" },
+            { "id": "forces", "name": "Forces, Newton's laws, momentum and moments" },
+            { "id": "extension", "name": "Force and extension, Hooke's law" },
+            { "id": "energy", "name": "Energy, work, power and efficiency" }
+          ] },
+        { "id": "thermal", "name": "P4 Thermal physics", "year": 1, "papers": ["PH"], "spec": "P4",
+          "topics": [
+            { "id": "transfer", "name": "Conduction, convection and thermal radiation" },
+            { "id": "heat-capacity", "name": "Specific heat capacity" }
+          ] },
+        { "id": "matter", "name": "P5 Matter", "year": 1, "papers": ["PH"], "spec": "P5",
+          "topics": [
+            { "id": "states", "name": "States of matter and changes of state (latent heat)" },
+            { "id": "gases", "name": "Ideal gases" },
+            { "id": "density", "name": "Density" },
+            { "id": "pressure", "name": "Pressure, including in fluids" }
+          ] },
+        { "id": "waves", "name": "P6 Waves", "year": 1, "papers": ["PH"], "spec": "P6",
+          "topics": [
+            { "id": "properties", "name": "Wave properties and v = fλ" },
+            { "id": "behaviour", "name": "Reflection, refraction, diffraction" },
+            { "id": "optics", "name": "Optics: lenses and refractive index" },
+            { "id": "sound-em", "name": "Sound and the electromagnetic spectrum" }
+          ] },
+        { "id": "radioactivity", "name": "P7 Radioactivity", "year": 1, "papers": ["PH"], "spec": "P7",
+          "topics": [
+            { "id": "atoms", "name": "Atomic structure and isotopes" },
+            { "id": "decay", "name": "Alpha, beta and gamma decay, nuclear equations" },
+            { "id": "ionising", "name": "Ionising radiation, hazards and uses" },
+            { "id": "half-life", "name": "Half-life" }
+          ] }
+      ]
+    }
+  ]
+}
