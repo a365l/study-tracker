@@ -1,10 +1,10 @@
 /* The connector as a plain Node server with in-memory storage, for testing the PC app's sync
-   without deploying. node test/local-server.mjs [port]   (keys: MCP_KEY=local, PC_TOKEN=local) */
+   without deploying. node test/local-server.mjs [port]   (keys: MCP_KEY, PC_TOKEN and APP_KEY are all "local") */
 import { createServer } from 'node:http';
 import { route } from '../src/routes.js';
 
 const port = Number(process.argv[2]) || 8790;
-const env = { MCP_KEY: 'local', PC_TOKEN: 'local', TIMEZONE: 'Europe/London' };
+const env = { MCP_KEY: 'local', PC_TOKEN: 'local', APP_KEY: 'local', TIMEZONE: 'Europe/London' };
 const store = new Map();
 const storage = {
   async get(k) { return store.has(k) ? structuredClone(store.get(k)) : undefined; },

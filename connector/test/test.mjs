@@ -14,7 +14,7 @@ const storage = {
   async get(k) { return store.has(k) ? structuredClone(store.get(k)) : undefined; },
   async put(k, v) { if (typeof k === 'object') for (const [a, b] of Object.entries(k)) store.set(a, structuredClone(b)); else store.set(k, structuredClone(v)); },
 };
-const env = { MCP_KEY: 'mcp-secret', PC_TOKEN: 'pc-secret', TIMEZONE: 'Europe/London' };
+const env = { MCP_KEY: 'mcp-secret', PC_TOKEN: 'pc-secret', APP_KEY: 'app-secret', TIMEZONE: 'Europe/London' };
 const durable = { fetch: req => route(req, storage, env) };
 const send = (path, init = {}) => route(new Request(`https://x.workers.dev${path}`, init), null, env, () => durable);
 const sync = (path, body) => send(path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer pc-secret' }, body: body && JSON.stringify(body) });
@@ -38,7 +38,7 @@ ok((await tool('get_overview')).isError, 'overview before push is an error');
 const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
 ok(init.result.protocolVersion === '2025-06-18' && init.result.capabilities.tools, 'initialize');
 ok((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion === '2025-06-18', 'falls back to a known version');
-ok((await rpc('tools/list')).result.tools.length === 5, 'five tools');
+ok((await rpc('tools/list')).result.tools.length === 6, 'six tools');
 ok((await rpc('nope')).error.code === -32601, 'unknown method');
 ok((await send('/mcp/mcp-secret', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).status === 202, 'notification 202');
 ok((await send('/mcp/mcp-secret')).status === 405, 'GET 405');
@@ -92,5 +92,57 @@ await tool('update_topics', { updates: [{ topic: 'maths/pure/y1-quadratics/compl
 const stale = await (await sync('/sync/push', { data: { ...demo, sync: { appliedSeq: last } }, curriculum })).json();
 ok(stale.pending === 1, 'unacked op survives a push');
 ok((await (await sync(`/sync/ops?after=${last}`)).json()).ops[0].seq === last + 1, 'seq continues');
+
+// phone app: same view and same queue, separate key, CORS
+const app = (path, body) => send(`/app/app-secret/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+ok((await send('/app/wrong/state')).status === 404, 'app wrong key 404');
+ok((await send('/app/app-secret/state', { method: 'OPTIONS' })).status === 204, 'preflight');
+const st = await app('state');
+ok(st.headers.get('Access-Control-Allow-Origin') === '*', 'cors header');
+const stj = await st.json();
+ok(stj.ok && stj.curriculum.length === curriculum.length && stj.data.topics && stj.pending === 1, 'app state includes pending edit');
+const before = (await (await sync(`/sync/ops?after=0`)).json()).ops.length;
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+const sent = await (await app('ops', { ops: [
+  { type: 'topic', key: 'maths/pure/y1-quadratics/completing-the-square', rag: 'amber', stage: 4, at: Date.now(), cid: 'c1' },
+  { type: 'log', entry: { id: 'l1', subject: 'maths', minutes: 20, kind: 'Review', date: today }, cid: 'c2' },
+] })).json();
+ok(sent.ok && sent.saved === 2 && sent.data.topics['maths/pure/y1-quadratics/completing-the-square'].rag === 'amber', 'app ops applied to view');
+const retry = await (await app('ops', { ops: [{ type: 'topic', key: 'maths/pure/y1-quadratics/completing-the-square', rag: 'amber', cid: 'c1' }] })).json();
+ok(retry.ok && retry.saved === 0, 'retried op not queued twice');
+ok((await (await sync(`/sync/ops?after=0`)).json()).ops.length === before + 2, 'app ops reach the PC queue');
+const badApp = await (await app('ops', { ops: [{ type: 'topic', key: 'nope', rag: 'red' }] })).json();
+ok(!badApp.ok && badApp.error.startsWith('Nothing saved'), 'bad app op rejected');
+ok(!(await (await app('ops', { ops: [{ type: 'log', entry: { subject: 'maths', minutes: 5, kind: 'Review', date: '2999-01-01' } }] })).json()).ok, 'future log rejected');
+
+// practice: daily list, ESAT attempts, BMO refs, daily targets, past paper scores
+const ov1 = (await tool('get_overview')).content[0].text;
+ok(/TODAY'S MATHS LIST/.test(ov1) && /BMO problems: 0\/2/.test(ov1), 'overview has the daily maths list');
+const esatKey = 'esat/m2/algebra-functions/discriminant';
+const lp = await tool('log_practice', { attempts: [
+  { source: 'esat', title: 'Discriminant k range', result: 'right', topic: esatKey, module: 'M2', seconds: 75 },
+  { source: 'bmo', title: 'BMO1 2025 Q1', result: 'part', ref: 'bmo1/2025/1' },
+  { source: 'review', title: 'Quadratics', result: 'wrong' },
+] });
+ok(!lp.isError && /Logged 3 attempts \(1 right\)/.test(lp.content[0].text) && /ESAT questions: 1\/2/.test(lp.content[0].text), 'log_practice saves and reports the list');
+ok((await tool('log_practice', { attempts: [{ source: 'esat', title: 'x', result: 'maybe' }] })).isError, 'bad result rejected');
+ok((await tool('log_practice', { attempts: [{ source: 'esat', title: 'x', result: 'right', topic: 'no such topic zz' }] })).isError, 'bad topic rejected');
+ok(/ESAT PRACTICE, LAST 30 DAYS: 1\/1/.test((await tool('get_overview')).content[0].text), 'overview shows ESAT accuracy');
+const sc = await tool('add_score', { subject: 'other', title: 'BMO1 2023', got: 21, max: 60, paper: 'bmo/2023/R1', minutes: 210 });
+ok(!sc.isError, 'olympiad score with paper key');
+ok((await tool('add_score', { subject: 'maths', title: 'x', got: 1, max: 2, paper: 'maths/1999/P9' })).isError, 'unknown paper rejected');
+const opsNow = (await (await sync('/sync/ops?after=0')).json()).ops;
+const scoreOp = opsNow.find(o => o.type === 'score' && o.entry.paper === 'bmo/2023/R1');
+ok(scoreOp && scoreOp.entry.subject === 'other' && scoreOp.entry.kind === 'Past paper' && scoreOp.entry.mins === 210, 'paper score queued for the PC');
+ok(opsNow.filter(o => o.type === 'practice').length === 3, 'practice ops queued for the PC');
+const appP = await (await app('ops', { ops: [
+  { type: 'practice', entry: { id: 'p1', src: 'madas', ref: 'madas/sp-a', title: 'MadAsMaths Special Paper A', result: 'right', date: today }, cid: 'c9' },
+  { type: 'daily', targets: { review: 12, esat: 3, bmo: 1, madas: 0 }, cid: 'c10' },
+  { type: 'score', entry: { id: 's9', subject: 'esat', title: 'ENGAA 2019', kind: 'Past paper', got: 25, max: 40, date: today, paper: 'engaa/2019/S1', mins: 80 }, cid: 'c11' },
+] })).json();
+ok(appP.ok && appP.saved === 3 && appP.data.settings.daily.esat === 3 && appP.data.practice.some(p => p.id === 'p1') && appP.data.scores.some(s => s.paper === 'engaa/2019/S1' && s.mins === 80), 'phone practice, targets and paper scores');
+ok(!(await (await app('ops', { ops: [{ type: 'daily', targets: { review: -1 } }] })).json()).ok, 'bad targets rejected');
+const ov3 = (await tool('get_overview')).content[0].text;
+ok(/ESAT questions: 1\/3/.test(ov3) && !/MadAsMaths: /.test(ov3), 'phone targets apply, zero target hides the item');
 
 console.log(`all ${passed} checks passed`);

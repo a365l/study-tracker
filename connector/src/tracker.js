@@ -2,6 +2,8 @@
    made through MCP that the PC app hasn't applied yet, and the five tools that read and edit them.
    Edits are applied to the copy straight away (so the next question sees them) and stay queued
    until a push from the PC says it has applied them (data.sync.appliedSeq). */
+import '../../web/practice.js';                     // sets globalThis.Practice: daily list, paper catalogue
+const P = globalThis.Practice;
 
 const STAGES = ['Not started', 'Taught', 'Notes', 'Practised', 'Confident'];
 const RAG_DAYS = { red: 2, amber: 7, green: 21 };
@@ -30,7 +32,8 @@ const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function normalise(data) {
   const d = { ...data };
   for (const k of ['units', 'topics']) d[k] = { ...(d[k] || {}) };
-  for (const k of ['log', 'scores', 'exams']) d[k] = [...(d[k] || [])];
+  for (const k of ['log', 'scores', 'exams', 'practice']) d[k] = [...(d[k] || [])];
+  d.settings = { ...(d.settings || {}) };
   d.custom = { units: [], topics: {}, ...(d.custom || {}) };
   return d;
 }
@@ -80,10 +83,46 @@ export function applyOp(data, op) {
     if (cur.stage || cur.rag || cur.note) data.topics[op.key] = cur; else delete data.topics[op.key];
   } else if (op.type === 'log' && !data.log.some(e => e.id === op.entry.id)) data.log.push(op.entry);
   else if (op.type === 'score' && !data.scores.some(e => e.id === op.entry.id)) data.scores.push(op.entry);
+  else if (op.type === 'practice') { data.practice = data.practice || []; if (!data.practice.some(e => e.id === op.entry.id)) data.practice.push(op.entry); }
+  else if (op.type === 'daily') data.settings = { ...(data.settings || {}), daily: { ...op.targets } };
 }
 
+/* ---------- practice attempts, daily targets, scores: shared checks for MCP and the phone app ---------- */
+export const PRACTICE_SOURCES = ['esat', 'bmo', 'madas', 'review', 'other'];
+export const PRACTICE_RESULTS = ['right', 'part', 'wrong', 'skip'];
+export function practiceEntry(e, model, today, now) {
+  e = e || {};
+  if (!PRACTICE_SOURCES.includes(e.src)) return { error: `source must be one of ${PRACTICE_SOURCES.join(', ')}` };
+  if (!PRACTICE_RESULTS.includes(e.result)) return { error: `result must be one of ${PRACTICE_RESULTS.join(', ')}` };
+  const date = e.date || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return { error: 'bad date' };
+  const title = String(e.title || '').trim().slice(0, 120);
+  if (!title) return { error: 'title is required' };
+  if (e.topic && !model.topics.has(e.topic)) return { error: `unknown topic ${e.topic}` };
+  const entry = { id: String(e.id || uid(now)).slice(0, 40), date, at: Math.min(Number(e.at) || now, now), src: e.src, ref: String(e.ref || '').slice(0, 80), title, result: e.result };
+  if (e.topic) entry.topic = e.topic;
+  if (['M1', 'M2', 'PH'].includes(e.mod)) entry.mod = e.mod;
+  if (e.family) entry.family = String(e.family).slice(0, 40);
+  const secs = Math.round(Number(e.secs));
+  if (secs > 0 && secs <= 7200) entry.secs = secs;
+  if (e.note) entry.note = String(e.note).trim().slice(0, 300);
+  return { entry };
+}
+export function dailyTargets(t) {
+  const out = {};
+  for (const k of Object.keys(P.DEFAULT_TARGETS)) {
+    const v = t && t[k] !== undefined ? Number(t[k]) : P.DEFAULT_TARGETS[k];
+    if (!Number.isInteger(v) || v < 0 || v > 50) return { error: `${k} must be a whole number 0-50` };
+    out[k] = v;
+  }
+  return { targets: out };
+}
+/* 'other' is a valid subject for scores (olympiads, PAT), as in the PC app */
+const OTHER_SUBJECT = { id: 'other', name: 'Other' };
+const scoreSubject = (model, s) => (s === 'other' ? OTHER_SUBJECT : subjectOf(model, s));
+
 /* ---------- storage ---------- */
-async function loadView(storage) {
+export async function loadView(storage) {
   const snap = await storage.get('snapshot');
   if (!snap) return null;
   const data = normalise(snap.data), applied = (data.sync && data.sync.appliedSeq) || 0;
@@ -163,7 +202,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Words to match. Use a chapter name to list all its topics.' },
-        subject: { type: 'string', description: 'Optional subject id or name: maths, further, physics.' },
+        subject: { type: 'string', description: 'Optional subject id or name: maths, further, physics, esat.' },
       },
       required: ['query'], additionalProperties: false,
     },
@@ -201,7 +240,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        subject: { type: 'string', description: 'maths, further or physics' },
+        subject: { type: 'string', description: 'maths, further, physics or esat' },
         minutes: { type: 'integer', minimum: 1, maximum: 720 },
         kind: { type: 'string', enum: ACTIVITIES, description: 'Default "Study session".' },
         chapter: { type: 'string', description: 'Optional chapter key (or unique chapter name).' },
@@ -215,11 +254,13 @@ export const TOOLS = [
   {
     name: 'add_score',
     title: 'Add a score',
-    description: 'Record a mark from a test, homework, mock or past paper.',
+    description: 'Record a mark from a test, homework, mock or past paper. For a past paper from the Past papers page, pass paper as "<group>/<year>/<paper>" (groups: ' + P.PAPERS.map(g => `${g.id} [${g.papers.map(x => x.id).join(',')}]`).join('; ') + '), e.g. "maths/2019/P1" or "bmo/2023/R1", so it fills in the papers grid.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject: { type: 'string', description: 'maths, further or physics' },
+        subject: { type: 'string', description: 'maths, further, physics, esat, or other (olympiads, PAT)' },
+        paper: { type: 'string', description: 'Optional past paper key, e.g. "physics/2022/P2", "engaa/2019/S1", "pat/2018/PAT".' },
+        minutes: { type: 'integer', minimum: 1, maximum: 600, description: 'Optional time taken.' },
         title: { type: 'string', maxLength: 100, description: 'e.g. "June 2023 Paper 1" or "Vectors test"' },
         got: { type: 'number', minimum: 0 },
         max: { type: 'number', exclusiveMinimum: 0 },
@@ -231,12 +272,45 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   },
+  {
+    name: 'log_practice',
+    title: 'Log practice questions',
+    description: 'Record individual questions the student attempted, for the daily maths list (review questions, ESAT questions, BMO problems, MadAsMaths problems) and ESAT accuracy stats. Log one attempt per question, with the result from how they actually did. For ESAT questions you set, give the ESAT topic key (find_topics with subject esat) so the attempt counts towards that topic. Ratings of A-level topics still go through update_topics.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        attempts: {
+          type: 'array', minItems: 1, maxItems: 30,
+          items: {
+            type: 'object',
+            properties: {
+              source: { type: 'string', enum: ['esat', 'bmo', 'madas', 'review', 'other'], description: 'review = a question on an A-level topic due for review.' },
+              title: { type: 'string', maxLength: 120, description: 'Short description, e.g. "Discriminant k range", "BMO1 2019 Q2", "MadAsMaths SP-C Q4".' },
+              result: { type: 'string', enum: ['right', 'part', 'wrong', 'skip'] },
+              topic: { type: 'string', description: 'Optional topic key (any subject).' },
+              module: { type: 'string', enum: ['M1', 'M2', 'PH'], description: 'ESAT module, for esat questions.' },
+              ref: { type: 'string', maxLength: 80, description: 'Optional reference, e.g. "bmo1/2019/2" or "madas/sp-c" so the app marks it done.' },
+              seconds: { type: 'integer', minimum: 1, maximum: 7200 },
+              note: { type: 'string', maxLength: 300 },
+            },
+            required: ['source', 'title', 'result'], additionalProperties: false,
+          },
+        },
+        date: { type: 'string', description: 'YYYY-MM-DD, default today.' },
+      },
+      required: ['attempts'], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
 ];
 
-export const INSTRUCTIONS = 'Study Tracker holds the student\'s A-level Maths, Further Maths and Physics revision progress. '
+export const INSTRUCTIONS = 'Study Tracker holds the student\'s A-level Maths, Further Maths and Physics revision progress, plus ESAT topics (subject esat: Maths 1, Maths 2, Physics). '
   + 'Start a revision session with get_overview and test due, red and amber topics first. '
   + 'Use find_topics to get keys before update_topics. After the student answers questions, rate the topics from how they actually did, '
-  + 'and log the session time with log_session. Edits reach the app on the student\'s PC next time it is open.';
+  + 'and log the session time with log_session. '
+  + 'The overview has a daily maths list (review questions, ESAT questions, BMO and MadAsMaths problems). When asked for ESAT practice, set original ESAT-style questions: '
+  + 'five options A-E, no calculator, about 90 seconds each (27 questions in 40 minutes), aimed at weak ESAT topics; reveal the answer and a short method after they answer. '
+  + 'Record every question attempted with log_practice. Edits reach the app on the student\'s PC next time it is open.';
 
 const uid = now => now.toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -294,9 +368,26 @@ export async function callTool(storage, name, args, { now, tz }) {
     return { text: `Saved ${ops.length} update${ops.length === 1 ? '' : 's'}:\n${ops.map(op => topicLine(model.topics.get(op.key), data, today, tz)).join('\n')}` };
   }
 
+  if (name === 'log_practice') {
+    const list = Array.isArray(args.attempts) ? args.attempts : [], ops = [], errors = [];
+    if (!list.length) return { error: 'attempts is empty' };
+    list.forEach((a, i) => {
+      const topic = a.topic ? resolveTopic(model, String(a.topic)) : {};
+      if (topic.error) return errors.push(`#${i + 1}: ${topic.error}`);
+      const r = practiceEntry({ src: a.source, title: a.title, result: a.result, topic: topic.topic && topic.topic.key, mod: a.module, ref: a.ref, secs: a.seconds, note: a.note, date: args.date, id: uid(now + i) }, model, today, now);
+      if (r.error) return errors.push(`#${i + 1}: ${r.error}`);
+      ops.push({ type: 'practice', entry: r.entry, at: now });
+    });
+    if (errors.length) return { error: `Nothing saved.\n${errors.join('\n')}` };
+    await queue(storage, ops);
+    ops.forEach(op => applyOp(data, op));
+    const right = ops.filter(o => o.entry.result === 'right').length;
+    return { text: `Logged ${ops.length} attempt${ops.length === 1 ? '' : 's'} (${right} right).\n${dailyText(data, model, today, tz)}` };
+  }
+
   if (name === 'log_session' || name === 'add_score') {
-    const subject = subjectOf(model, args.subject);
-    if (!subject) return { error: `Unknown subject "${args.subject}". Use maths, further or physics.` };
+    const subject = name === 'add_score' ? scoreSubject(model, args.subject) : subjectOf(model, args.subject);
+    if (!subject) return { error: `Unknown subject "${args.subject}". Use maths, further, physics or esat${name === 'add_score' ? ', or other' : ''}.` };
     const u = resolveUnit(model, args.chapter, subject);
     if (u.error) return { error: u.error };
     const d = dateArg(args.date, today);
@@ -317,6 +408,8 @@ export async function callTool(storage, name, args, { now, tz }) {
       const title = String(args.title || '').trim().slice(0, 100);
       if (!title) return { error: 'title is required' };
       entry = { ...base, title, kind, got, max };
+      if (args.paper) { if (!P.paperInfo(args.paper)) return { error: `Unknown paper "${args.paper}". Use <group>/<year>/<paper>, e.g. maths/2019/P1.` }; entry.paper = args.paper; entry.kind = 'Past paper'; }
+      if (args.minutes) { const m = Math.round(Number(args.minutes)); if (m >= 1 && m <= 600) entry.mins = m; }
       done = `Added ${subject.name} score: ${title}, ${got}/${max} (${Math.round(got / max * 100)}%) on ${d.date}.`;
     }
     await queue(storage, [{ type: name === 'log_session' ? 'log' : 'score', entry, at: now }]);
@@ -341,6 +434,14 @@ function overview(view, now, today, tz) {
   due.slice(0, 25).forEach(t => out.push(topicLine(t, data, today, tz)));
   if (due.length > 25) out.push(`...and ${due.length - 25} more`);
   if (!due.length) out.push('- nothing due');
+
+  out.push(`\n${dailyText(data, model, today, tz, due.length)}`);
+  const st = P.stats(data, { days: 30, src: 'esat' });
+  if (st.n) {
+    out.push(`ESAT PRACTICE, LAST 30 DAYS: ${st.right}/${st.n} right. ${Object.entries(st.by).map(([m, b]) => `${P.MODULES[m] || m} ${b.right}/${b.n}${b.timed ? `, avg ${Math.round(b.secs / b.timed)}s (pace 89s)` : ''}`).join('; ')}`);
+    const weakT = Object.entries(st.topics).filter(([, t]) => t.n >= 2 && t.right / t.n < 0.6).map(([k, t]) => `${(model.topics.get(k) || { name: k }).name} ${t.right}/${t.n}`);
+    if (weakT.length) out.push(`ESAT topics to target: ${weakT.slice(0, 8).join('; ')}`);
+  }
 
   const weak = rated.filter(t => data.topics[t.key].rag !== 'green' && dueOf(t) > today).sort(byRag);
   out.push(`\nRED AND AMBER, NOT DUE YET (${weak.length})`);
@@ -382,4 +483,90 @@ function overview(view, now, today, tz) {
   const exams = data.exams.filter(e => e.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
   if (exams.length) out.push(`\nUPCOMING: ${exams.map(e => `${e.name} on ${e.date} (${dayDiff(today, e.date)} days)`).join('; ')}`);
   return out.join('\n');
+}
+
+/* ---------- phone app (/app/<APP_KEY>/...) ----------
+   The phone app reads the same view the MCP tools see and sends edits in the same op format, so they
+   join the same queue and the PC applies them exactly like MCP edits. */
+
+export async function appState(storage, now) {
+  const snap = await storage.get('snapshot');
+  if (!snap) return { ok: false, error: 'The tracker has not synced yet. Open Study Tracker on the PC once.' };
+  const view = await loadView(storage);
+  return { ok: true, data: view.data, curriculum: snap.curriculum, pushedAt: view.pushedAt, pending: view.pending, now };
+}
+
+export async function appOps(storage, body, { now, tz }) {
+  const view = await loadView(storage);
+  if (!view) return { ok: false, error: 'The tracker has not synced yet.' };
+  const { model } = view, today = isoDate(now, tz), list = Array.isArray(body && body.ops) ? body.ops : null;
+  if (!list || !list.length || list.length > 100) return { ok: false, error: 'expected { ops: [1-100 ops] }' };
+  const queued = (await storage.get('ops')) || [], seen = new Set(queued.map(o => o.cid).filter(Boolean));
+  const ops = [], errors = [];
+  list.forEach((o, i) => {
+    const at = Math.min(Number(o && o.at) || now, now), cid = typeof o.cid === 'string' ? o.cid.slice(0, 40) : undefined;
+    if (cid && seen.has(cid)) return;                     // a retry of an op that already arrived
+    if (o.type === 'topic') {
+      if (!model.topics.has(o.key)) return errors.push(`#${i + 1}: unknown topic ${o.key}`);
+      const op = { type: 'topic', key: o.key, at, cid };
+      if ('stage' in o) { if (!Number.isInteger(o.stage) || o.stage < 0 || o.stage > 4) return errors.push(`#${i + 1}: stage must be 0-4`); op.stage = o.stage; }
+      if ('rag' in o) { if (!['red', 'amber', 'green', ''].includes(o.rag)) return errors.push(`#${i + 1}: bad rag`); op.rag = o.rag; }
+      if ('note' in o) op.note = String(o.note).trim().slice(0, 500);
+      if (Object.keys(op).length === 4) return errors.push(`#${i + 1}: nothing to change`);
+      return ops.push(op);
+    }
+    if (o.type === 'practice') {
+      const r = practiceEntry(o.entry, model, today, now);
+      if (r.error) return errors.push(`#${i + 1}: ${r.error}`);
+      return ops.push({ type: 'practice', entry: r.entry, at, cid });
+    }
+    if (o.type === 'daily') {
+      const r = dailyTargets(o.targets);
+      if (r.error) return errors.push(`#${i + 1}: ${r.error}`);
+      return ops.push({ type: 'daily', targets: r.targets, at, cid });
+    }
+    if (o.type === 'log' || o.type === 'score') {
+      const e = o.entry || {}, subject = o.type === 'score' ? scoreSubject(model, e.subject) : subjectOf(model, e.subject);
+      if (!subject) return errors.push(`#${i + 1}: unknown subject`);
+      if (e.unit && !model.units.has(e.unit)) return errors.push(`#${i + 1}: unknown chapter`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') || e.date > today) return errors.push(`#${i + 1}: bad date`);
+      const base = { id: String(e.id || uid(now)).slice(0, 40), date: e.date, subject: subject.id, unit: e.unit || '', at };
+      let entry;
+      if (o.type === 'log') {
+        const minutes = Math.round(Number(e.minutes));
+        if (!(minutes >= 1 && minutes <= 720)) return errors.push(`#${i + 1}: minutes must be 1-720`);
+        if (!ACTIVITIES.includes(e.kind)) return errors.push(`#${i + 1}: bad kind`);
+        entry = { ...base, minutes, kind: e.kind, note: String(e.note || '').trim().slice(0, 300) };
+      } else {
+        const got = Number(e.got), max = Number(e.max), title = String(e.title || '').trim().slice(0, 100);
+        if (!(max > 0) || !(got >= 0) || got > max || !title) return errors.push(`#${i + 1}: bad score`);
+        if (!SCORE_KINDS.includes(e.kind)) return errors.push(`#${i + 1}: bad kind`);
+        entry = { ...base, title, kind: e.kind, got, max };
+        if (e.paper && P.paperInfo(e.paper)) entry.paper = e.paper;
+        const mins = Math.round(Number(e.mins));
+        if (mins > 0 && mins <= 600) entry.mins = mins;
+      }
+      return ops.push({ type: o.type, entry, at, cid });
+    }
+    errors.push(`#${i + 1}: unknown op type`);
+  });
+  if (errors.length) return { ok: false, error: `Nothing saved. ${errors.join('; ')}` };
+  if (ops.length) await queue(storage, ops);
+  return { ...(await appState(storage, now)), saved: ops.length };
+}
+
+/* ---------- daily maths list (same rules as the apps, from web/practice.js) ---------- */
+function dueCountOf(data, model, today, tz) {
+  let n = 0;
+  for (const t of model.topics.values()) {
+    const p = data.topics[t.key];
+    if (t.unit.hidden || t.unit.type === 'checklist' || !p || !p.rag || !p.reviewedAt) continue;
+    if (addDays(isoDate(p.reviewedAt, tz), RAG_DAYS[p.rag] || 7) <= today) n++;
+  }
+  return n;
+}
+function dailyText(data, model, today, tz, due) {
+  const d = P.daily(data, { today, dueCount: due === undefined ? dueCountOf(data, model, today, tz) : due });
+  const lines = d.items.map(x => `- ${x.label}: ${x.done}/${x.target}${x.complete ? ' done' : ''}${x.id === 'bmo' || x.id === 'madas' ? ` (next: ${P.nextRefs(data, x.id, 2).map(r => `${r.title} ref ${r.ref}`).join(', ')})` : ''}${x.id === 'review' && due > 10 ? ` (${due} due, so more than the usual 10)` : ''}`);
+  return `TODAY'S MATHS LIST${d.complete ? ' (all done)' : ` (${d.left} left)`}\n${lines.join('\n')}`;
 }
