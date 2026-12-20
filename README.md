@@ -1,6 +1,6 @@
 # Study Tracker
 
-A desktop app I use to track my A-level revision for Maths, Further Maths and Physics. It knows every chapter and topic in my courses, tells me what to review each day, and turns my progress into a few charts that are more fun to look at than a spreadsheet.
+A desktop app I use to track my A-level revision for Maths, Further Maths and Physics, plus ESAT prep for engineering applications. It knows every chapter and topic in my courses, tells me what to review each day, and turns my progress into a few charts that are more fun to look at than a spreadsheet.
 
 **[Live demo](https://a365l.github.io/study-tracker/web/)**: runs in your browser on made-up data, nothing to install. Anything you change stays in your browser.
 
@@ -11,9 +11,12 @@ A desktop app I use to track my A-level revision for Maths, Further Maths and Ph
 ## What it does
 
 - **Every topic in the course.** Edexcel Maths (9MA0), Edexcel Further Maths (9FM0, FM1 + D1) and OCR Physics A (H556), split into chapters and topics. Each topic moves through *Taught → Notes → Practised → Confident*.
+- **ESAT as its own subject.** Maths 1, Maths 2 and Physics, built from the section headings of the official ESAT content specification, so ESAT topics get the same stages, ratings and reviews as A-level ones.
 - **Red / amber / green reviews.** Rating a topic schedules it to come back: red after 2 days, amber after 7, green after 21. The Today page lists what's due, what still needs notes, and what hasn't been rated yet.
 - **Study log.** Log sessions by hand, run a timer, or let it log automatically while you rate topics. Shows a weekly total and the last 8 weeks.
 - **Scores.** Class tests, homework and mocks, plotted over time per subject.
+- **Practice page.** A daily maths list: review questions (10 is the standard set, more when reviews have piled up), a couple of ESAT questions, BMO problems and MadAsMaths problems. ESAT questions are generated fresh every time from about 40 question types across Maths 1, Maths 2 and Physics, no calculator and timed against the real pace (27 questions in 40 minutes), and weighted towards the ESAT topics I'm weakest on. BMO and MadAsMaths problems come up in order, easiest first, with a link to the paper and a timer.
+- **Past papers.** A grid of every paper for A-level Maths, Further Maths and Physics, plus ENGAA and NSAA (old ESAT-style papers), ESAT practice tests, Oxford PAT and BMO. Each square shows my best mark, coloured, and a chart tracks marks over time.
 - **Visuals** (all drawn on a canvas, no chart library):
   - *Mastery orbit*: each chapter is a planet. The more confident I am, the closer it orbits to the core, and the more topic stages are done, the bigger it is. Click a planet to jump to that chapter.
   - *Confidence landscape*: a 3D bar grid of every chapter, height = confidence. Drag to spin it.
@@ -21,7 +24,8 @@ A desktop app I use to track my A-level revision for Maths, Further Maths and Ph
 - **Revision links.** Chapters and topics link to the matching Physics & Maths Tutor and Maths Genie pages where there is one. Every link was checked when the list was built.
 - **Ctrl K search** across all topics.
 - **Backups.** A daily backup (last 30 kept), manual backups, restore, export and import.
-- **Phone connector.** Most of my revision happens in a chat app on my phone, so there's an MCP server ([`connector/`](connector/)) on Cloudflare Workers that lets the assistant check what's due, rate topics from how I actually did on questions, and log sessions and scores. Edits reach the app on my PC within 20 seconds if it's open, or next time it opens if not.
+- **Phone app** ([`mobile/`](mobile/)). An installable web app that syncs through the connector. It lays itself out for whatever screen it's on: a quick-fire view for a Fold's narrow cover screen (today's list, one-tap ESAT questions, due reviews), five tabs on a normal phone, and two panes when the Fold is open, with the ESAT question on one side and a scratchpad for working on the other (pen or finger, and once a pen is used it ignores palm touches).
+- **Phone connector.** Most of my revision happens in a chat app on my phone, so there's an MCP server ([`connector/`](connector/)) on Cloudflare Workers that lets the assistant check what's due and today's maths list, set ESAT-style questions, rate topics from how I actually did on questions, and log sessions, scores and practice attempts. Edits reach the app on my PC within 20 seconds if it's open, or next time it opens if not.
 
 ## How it works
 
@@ -57,9 +61,14 @@ app.py                    local server, storage, backups, the app window
 web/                      the UI: index.html, app.js, visuals.js (canvas charts), style.css
 curriculum/               course definitions + checked revision links (resources.json)
 demo/data.json            sample data used for the screenshot and the live demo
+web/practice.js           ESAT question generators, past paper and problem lists, daily list rules (shared with the phone app)
+web/extras.js             the Practice and Past papers pages
+mobile/                   the phone app: plain HTML, CSS and JS, works offline once installed
 tools/make_demo_data.py   generates the demo data by simulating a term of study
 tools/build_resources.py  rebuilds resources.json from saved PMT / Maths Genie pages
 tools/explore.py          dumps links from index pages when mapping new resources
+tools/check_practice.mjs  generates thousands of ESAT questions and checks every one is well formed
+tools/fold-preview.html   the phone app at Fold cover, iPhone and Fold inner sizes side by side
 connector/                the phone connector: Cloudflare Worker + Durable Object, MCP tools, tests
 ```
 

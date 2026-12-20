@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- Shows the phone app at the three screen sizes it lays out for. Serve the repo root and open /tools/fold-preview.html (add ?practice etc. to open a tab) -->
+<html lang="en"><head><meta charset="utf-8"><title>Phone app sizes</title></head>
+<body style="margin:0;background:#1a1c21;display:flex;gap:16px;padding:16px;align-items:flex-start;font:12px system-ui,sans-serif;color:#9aa">
+<div>Fold cover · 370×880<iframe src="../mobile/" width="370" height="880" style="border:0;display:block;margin-top:6px;border-radius:18px"></iframe></div>
+<div>iPhone 15 Pro Max · 430×932<iframe src="../mobile/" width="430" height="932" style="border:0;display:block;margin-top:6px;border-radius:18px"></iframe></div>
+<div>Fold inner · 760×840<iframe src="../mobile/" width="760" height="840" style="border:0;display:block;margin-top:6px;border-radius:18px"></iframe></div>
+<script>const t = location.search.slice(1); if (t) document.querySelectorAll('iframe').forEach(f => { f.src = `../mobile/#${t}`; });</script>
+</body></html>
