@@ -723,43 +723,7 @@ function readForm(name) {
 /* =========================================================
    Views
    ========================================================= */
-function viewToday() {
-  const dateStr = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const cons = consolidateList();
-  const shown = UI.consMore ? cons : cons.slice(0, 8);
-  return `
-  <header class="page-h"><div><h1>Today</h1><div class="sub">${dateStr}</div></div><div class="grow"></div>
-    <button class="sm ghost" data-action="nav" data-view="log">+ Log manually</button><button class="primary" data-action="what-now">What now?</button>${studyButton()}</header>
-  ${countdowns()}
-  ${D.settings.hideIntro ? '' : intro()}
-  <div class="grid g-today">
-    <section class="card"><div class="card-h"><h2>What did you cover?</h2><span class="hint">Search a topic, then click how far you've got</span></div>
-      <input id="todayQ" class="bigsearch" placeholder="e.g. discriminant, suvat, resistivity, matrices…" value="${esc(UI.todayQ)}" autocomplete="off" spellcheck="false">
-      <div id="todayResults">${todayResults()}</div></section>
-    <section class="card">${weekCard()}</section>
-  </div>
-  <div class="grid g3">
-    <section class="card"><div class="card-h"><h2>Consolidate</h2><span class="count">${cons.length}</span></div>
-      <p class="hint">Taught in class but no notes yet. Oldest first.</p>
-      ${cons.length ? shown.map(t => topicRow(t, { context: true, stack: true })).join('')
-        + (cons.length > shown.length ? `<button class="link" data-action="cons-more">Show all ${cons.length}</button>` : '')
-        : empty('Nothing waiting. After a lesson, search what you covered and mark it <b>Taught</b>.')}
-    </section>
-    <section class="card">${dueCard()}</section>
-    <section class="card">${rateCard()}</section>
-  </div>`;
-}
-function intro() {
-  return `<section class="card intro"><div class="card-h"><h2>How to use this</h2><div class="grow"></div><button class="sm ghost" data-action="hide-intro">Got it, hide this</button></div>
-    <ol>
-      <li><b>After every lesson</b>, search what you covered in the box below and click <b>Taught</b>. It then shows up under Consolidate.</li>
-      <li>Move each topic along: <b>Notes</b> once you've written it up, <b>Practised</b> after questions, <b>Confident</b> when you could do an exam question cold.</li>
-      <li>Rate each topic <b>R</b>, <b>A</b> or <b>G</b> in its row: red if you can't start it, amber if you need notes or make slips, green if you could do an unseen exam question. Red comes back in 2 days, amber 7, green 21.</li>
-      <li>Not sure what to revise? Hit <b>What now?</b> and it picks your next session for you.</li>
-      <li><b>Time logs itself.</b> Rating a topic starts a session, anything else within 45 minutes joins it, and it saves to your study log once you stop. Hit <b>Start studying</b> if you'd rather watch a timer run.</li>
-      <li>Add your <b>mock dates</b> in Settings. Mistakes are safe: deleting needs you to type <b>delete</b>, and a backup is made every day.</li>
-    </ol></section>`;
-}
+function viewToday() { return viewHome(); }   /* web/extras.js: today's maths, questions and due reviews */
 function countdowns() {
   const today = todayISO();
   const next = D.exams.filter(e => e.date >= today).sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 4);
@@ -1148,7 +1112,7 @@ function renderNav() {
   const v = D.settings.view;
   const item = (view, label, icon, badge) => `<button class="nav-i${v === view ? ' on' : ''}" data-action="nav" data-view="${esc(view)}"><span class="ni">${icon}</span><span class="lbl">${esc(label)}</span>${badge ? `<span class="badge">${badge}</span>` : ''}</button>`;
   $('#nav').innerHTML =
-    item('today', 'Today', ICON.today, dueCount() + consolidateList().length)
+    item('today', 'Today', ICON.today, typeof pxDaily === 'function' ? pxDaily().left : dueCount())
     + item('overview', 'Overview', ICON.overview)
     + '<div class="nav-cap">Subjects</div>'
     + Object.values(SUBJ).map(s => item(`subject:${s.id}`, s.name, `<i class="dot" style="background:${s.color}"></i>`, unitsFor(s.id, 0).reduce((a, u) => a + ((reviewState(u) || {}).dueCount || 0), 0))).join('')

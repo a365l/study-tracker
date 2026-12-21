@@ -11,7 +11,7 @@ const pxSec = s => (s >= 60 ? `${Math.floor(s / 60)}:${pad2(s % 60)}` : `${s}s`)
 function pxDue() { return dueCount(); }
 function pxDaily() { return Practice.daily(D, { today: todayISO(), dueCount: pxDue() }); }
 function practiceNav(item) {
-  return item('practice', 'Practice', PX_ICON.practice, pxDaily().left) + item('papers', 'Past papers', PX_ICON.papers);
+  return item('papers', 'Past papers', PX_ICON.papers);
 }
 function pxTopicState(key) {
   const t = TOPICS.get(key);
@@ -30,31 +30,42 @@ function pxRecord(entry) {
   return id;
 }
 
-/* ---------- Practice page ---------- */
-function viewPractice() {
-  const dl = pxDaily(), streak = Practice.dailyStreak(D, iso => (iso === todayISO() ? pxDue() : 0));
+/* ---------- Today: the phone app's Today and Practice on one page ---------- */
+function viewPractice() { return viewHome(); }
+function viewHome() {
+  if (PX.src === 'review') PX.src = 'esat';
+  const dl = pxDaily(), today = todayISO(), due = pxDue();
+  const streak = Practice.dailyStreak(D, iso => (iso === today ? due : 0));
+  const ws = weekStart(), week = D.log.filter(e => e.date >= ws && e.date <= today).reduce((a, e) => a + (e.minutes || 0), 0);
+  const red = [...TOPICS.values()].filter(t => !isHidden(t.unit) && ragOf(t.key) === 'red').length;
+  const dateStr = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const timer = D.settings.timer ? studyButton() : autoChip();
   return `
-  <header class="page-h"><div><h1>Practice</h1><div class="sub">Daily maths list, timed ESAT questions and olympiad problems</div></div>
-    <div class="grow"></div><button class="sm ghost" data-action="px-targets">Daily targets</button></header>
+  <header class="page-h"><div><h1>Today</h1><div class="sub">${dateStr}</div></div><div class="grow"></div>
+    ${timer}<button class="sm ghost" data-action="px-targets">Daily targets</button></header>
+  ${countdowns()}
+  <div class="px-tiles"><div><small>Due</small><b>${due}</b></div><div><small>Red</small><b style="${red ? `color:${RAG.red.color}` : ''}">${red}</b></div>
+    <div><small>This week</small><b>${fmtMins(week)}</b></div><div><small>Streak</small><b>${streak}</b></div></div>
   <div class="grid px-top">
     <section class="card px-daily">
-      <div class="card-h"><h2>Today’s maths</h2><span class="count">${dl.complete ? 'done' : `${dl.left} left`}</span>
-        ${streak ? `<span class="hint" style="margin-left:auto">${streak}-day streak</span>` : ''}</div>
+      <div class="card-h"><h2>Today’s maths</h2><span class="count">${dl.complete ? 'all done' : `${dl.left} left`}</span></div>
       ${dl.items.map(x => `<button class="px-item${x.complete ? ' done' : ''}${PX.src === x.id ? ' on' : ''}" data-action="px-src" data-src="${x.id}">
         <span class="px-ring" style="--p:${Math.min(1, x.done / x.target)};--c:${Practice.SOURCES[x.id].color}"><span>${x.complete ? '✓' : x.left}</span></span>
         <span class="grow"><b>${esc(x.label)}</b><small>${esc(x.sub)}</small></span>
         <span class="mono">${x.done}/${x.target}</span></button>`).join('')}
-      <p class="hint" style="margin:10px 0 0">Rating a topic counts as a review question. 10 is the standard set; a backlog of due topics makes it bigger, up to 25.</p>
+      <p class="hint" style="margin:10px 0 0">Rating a due topic counts as a review question. 10 is the standard set; a backlog makes it bigger, up to 25.</p>
     </section>
     <section class="card px-play">${pxPlay()}</section>
   </div>
-  <div class="grid g2">
-    <section class="card">${pxStatsCard()}</section>
-    <section class="card"><div class="card-h"><h2>Recent attempts</h2><span class="count">${D.practice.length}</span></div>${pxRecent()}</section>
+  <div class="grid px-bottom">
+    <section class="card" id="px-due">${dueCard()}
+      <div class="px-tally"><span>Did a review question without rating a topic?</span>${['right', 'part', 'wrong'].map(r => `<button class="sm r-${r}" data-action="px-tally" data-r="${r}">${{ right: '✓ Right', part: '~ Partly', wrong: '✗ Wrong' }[r]}</button>`).join('')}</div></section>
+    <div class="px-side"><section class="card">${pxStatsCard()}</section>
+      <section class="card"><div class="card-h"><h2>Recent attempts</h2><span class="count">${D.practice.length}</span></div>${pxRecent()}</section></div>
   </div>`;
 }
 function pxTabs() {
-  return `<div class="seg px-tabs">${['esat', 'bmo', 'madas', 'review'].map(s => `<button class="${PX.src === s ? 'on' : ''}" data-action="px-src" data-src="${s}">${Practice.SOURCES[s].label}</button>`).join('')}</div>`;
+  return `<div class="seg px-tabs">${['esat', 'bmo', 'madas'].map(s => `<button class="${PX.src === s ? 'on' : ''}" data-action="px-src" data-src="${s}">${Practice.SOURCES[s].label}</button>`).join('')}</div>`;
 }
 function pxPlay() {
   if (PX.src === 'esat') return pxTabs() + pxEsat();
@@ -196,7 +207,10 @@ function pxTargetsModal() {
 
 /* ---------- actions, forms, keys ---------- */
 Object.assign(ACTIONS, {
-  'px-src'(el) { PX.src = el.dataset.src; render(); },
+  'px-src'(el) {
+    if (el.dataset.src === 'review') { const d = $('#px-due'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    PX.src = el.dataset.src; render();
+  },
   'px-mod'(el) { PX.mod = el.dataset.mod; pxNewQuestion(); render(); },
   'px-answer'(el) {
     if (!PX.q || PX.picked !== null) return;
@@ -263,7 +277,7 @@ Object.assign(FORMS, {
   },
 });
 document.addEventListener('keydown', e => {
-  if (!D || D.settings.view !== 'practice' || PX.src !== 'esat' || MODALS.length || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!D || !['today', 'practice'].includes(D.settings.view) || PX.src !== 'esat' || MODALS.length || e.ctrlKey || e.metaKey || e.altKey) return;
   const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const k = e.key.toLowerCase(), idx = '12345'.indexOf(k) >= 0 ? '12345'.indexOf(k) : 'abcde'.indexOf(k);
   if (PX.picked === null && idx >= 0 && k.length === 1) { e.preventDefault(); ACTIONS['px-answer']({ dataset: { i: idx } }); }
@@ -271,7 +285,7 @@ document.addEventListener('keydown', e => {
 });
 /* live clocks on the practice page, without re-rendering */
 setInterval(() => {
-  if (!D || D.settings.view !== 'practice') return;
+  if (!D || !['today', 'practice'].includes(D.settings.view)) return;
   const el = document.querySelector('[data-ptimer]');
   if (el && PX.q && PX.picked === null) {
     const s = Math.round((Date.now() - PX.startedAt) / 1000);
