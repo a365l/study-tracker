@@ -90,7 +90,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 .chips button i{width:8px;height:8px;border-radius:50%;background:var(--sc)}
 .chips button.on{color:var(--tx);border-color:var(--sc);background:color-mix(in srgb,var(--sc) 12%,transparent)}
 .seg{display:flex;background:#0f1218;border:1px solid var(--line);border-radius:13px;padding:3px}
-.seg button{flex:1;min-height:40px;border:0;background:none;border-radius:10px;font-size:14px;color:var(--dim);padding:0 6px}
+.seg button{flex:1 1 auto;min-height:40px;border:0;background:none;border-radius:10px;font-size:14px;color:var(--dim);padding:0 6px;white-space:nowrap}
 .seg button.on{background:#1f2531;color:var(--tx)}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .actions.top{margin-top:0}
