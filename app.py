@@ -227,13 +227,13 @@ class Store:
         with urllib.request.urlopen(req, timeout=15) as r:
             return json.loads(r.read() or b"{}")
 
-    def sync_pull(self, after=0):
+    def sync_pull(self, after=0, learn=0):
         """Edits made through the connector that this app hasn't applied yet. The UI applies them."""
         cfg = self._sync_config()
         if not cfg:
             return {"ok": False, "disabled": True}
         try:
-            return {"ok": True, "ops": self._sync_request(cfg, "GET", f"/sync/ops?after={int(after)}").get("ops", [])}
+            return {"ok": True, "ops": self._sync_request(cfg, "GET", f"/sync/ops?after={int(after)}&learn={int(learn)}").get("ops", [])}
         except Exception as exc:
             log(f"sync pull failed: {exc}")
             return {"ok": False, "error": str(exc)}

@@ -2899,5 +2899,217 @@
   "dueMode": "chapter",
   "auto": null
  },
- "savedAt": 1792094400000
+ "savedAt": 1792094400000,
+ "answers": [
+  {
+   "id": "demo0",
+   "date": "2026-09-21",
+   "at": 1790010000000,
+   "topic": "maths/pure/y1-quadratics/the-discriminant",
+   "title": "Range of k",
+   "src": "review",
+   "got": 6,
+   "max": 6,
+   "hints": "none",
+   "unseen": true,
+   "errors": [],
+   "avoided": []
+  },
+  {
+   "id": "demo1",
+   "date": "2026-09-23",
+   "at": 1790182800000,
+   "topic": "physics/m3/3-1-motion/3-1-3-projectile-motion",
+   "title": "Ball off a cliff",
+   "src": "review",
+   "got": 5,
+   "max": 7,
+   "hints": "none",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "stops-before-the-final-answer",
+     "type": "reading",
+     "what": "Found the time, never the range",
+     "lost": 2
+    }
+   ],
+   "avoided": []
+  },
+  {
+   "id": "demo2",
+   "date": "2026-09-28",
+   "at": 1790614800000,
+   "topic": "further/cp1/matrices/determinants",
+   "title": "Singular matrix",
+   "src": "review",
+   "got": 3,
+   "max": 5,
+   "hints": "pointer",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "sign-lost-when-expanding",
+     "type": "algebra",
+     "what": "−(k − 2) written as −k − 2",
+     "lost": 2
+    }
+   ],
+   "avoided": [
+    "stops-before-the-final-answer"
+   ]
+  },
+  {
+   "id": "demo3",
+   "date": "2026-10-02",
+   "at": 1790960400000,
+   "topic": "maths/pure/y1-quadratics/completing-the-square",
+   "title": "Minimum point",
+   "src": "review",
+   "got": 3,
+   "max": 4,
+   "hints": "none",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "sign-lost-when-expanding",
+     "type": "algebra",
+     "what": "Lost the minus on the second bracket",
+     "lost": 1
+    }
+   ],
+   "avoided": [],
+   "method": "Expanded and compared",
+   "better": "Halve the x coefficient straight away"
+  },
+  {
+   "id": "demo4",
+   "date": "2026-10-06",
+   "at": 1791306000000,
+   "topic": "maths/pure/y1-quadratics/the-discriminant",
+   "title": "Line meets curve",
+   "src": "review",
+   "got": 2,
+   "max": 6,
+   "hints": "pointer",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "stops-before-the-final-answer",
+     "type": "reading",
+     "what": "Stopped at the values of k, no inequality",
+     "lost": 2
+    },
+    {
+     "m": "sets-discriminant-to-zero-every-time",
+     "type": "concept",
+     "what": "Used = 0 for two roots, should be > 0",
+     "lost": 2
+    }
+   ],
+   "avoided": []
+  },
+  {
+   "id": "demo5",
+   "date": "2026-10-09",
+   "at": 1791565200000,
+   "topic": "further/cp1/proof-induction/proof-by-mathematical-induction-including-series",
+   "title": "Sum of squares proof",
+   "src": "review",
+   "got": 5,
+   "max": 6,
+   "hints": "none",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "no-final-statement-in-a-proof",
+     "type": "communication",
+     "what": "Ended at the algebra",
+     "lost": 1
+    }
+   ],
+   "avoided": [
+    "sign-lost-when-expanding"
+   ]
+  },
+  {
+   "id": "demo6",
+   "date": "2026-10-12",
+   "at": 1791824400000,
+   "topic": "physics/m3/3-1-motion/3-1-3-projectile-motion",
+   "title": "Kick at 30 degrees",
+   "src": "review",
+   "got": 6,
+   "max": 7,
+   "hints": "none",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "answer-not-in-the-form-asked",
+     "type": "communication",
+     "what": "Gave 5 s.f. from 2 s.f. data",
+     "lost": 1
+    }
+   ],
+   "avoided": [
+    "stops-before-the-final-answer"
+   ]
+  },
+  {
+   "id": "demo7",
+   "date": "2026-10-14",
+   "at": 1791997200000,
+   "topic": "maths/pure/y1-quadratics/quadratic-graphs",
+   "title": "Sketch and range",
+   "src": "review",
+   "got": 4,
+   "max": 5,
+   "hints": "none",
+   "unseen": true,
+   "errors": [
+    {
+     "m": "answer-not-in-the-form-asked",
+     "type": "communication",
+     "what": "Range not in set notation",
+     "lost": 1
+    }
+   ],
+   "avoided": [
+    "sign-lost-when-expanding"
+   ],
+   "feedback": "Shape and turning point spot on."
+  }
+ ],
+ "mistakes": {
+  "stops-before-the-final-answer": {
+   "name": "Stops before the final answer",
+   "type": "reading",
+   "fix": "Reread the last line of the question before moving on",
+   "at": 1790010000000
+  },
+  "sign-lost-when-expanding": {
+   "name": "Sign lost when expanding",
+   "type": "algebra",
+   "fix": "Expand the bracket on its own line first",
+   "at": 1790010000000
+  },
+  "no-final-statement-in-a-proof": {
+   "name": "No final statement in a proof",
+   "type": "communication",
+   "fix": "Learn the last sentence word for word",
+   "at": 1790010000000
+  },
+  "answer-not-in-the-form-asked": {
+   "name": "Answer not in the form asked",
+   "type": "communication",
+   "fix": "Underline the form in the question",
+   "at": 1790010000000
+  },
+  "sets-discriminant-to-zero-every-time": {
+   "name": "Sets the discriminant to zero every time",
+   "type": "concept",
+   "fix": "Two roots > 0, one = 0, none < 0",
+   "at": 1790010000000
+  }
+ }
 }

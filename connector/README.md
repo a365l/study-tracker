@@ -20,11 +20,20 @@ Everything is plain JavaScript with no dependencies apart from wrangler for depl
 | `get_overview` | due reviews, red/amber topics, unrated topics, chapters in progress, this week's time, recent sessions and scores, upcoming exams |
 | `find_topics` | search topics by subject, chapter or topic name; returns keys and current state |
 | `update_topics` | set stage, rating and/or note for up to 40 topics; all or nothing |
+| `mark_answers` | save marked questions: marks, hints, method, feedback and the cause of each error; also rates the topic and writes its note |
+| `get_insights` | recurring mistakes, gaps and lapses, where marks go, facts to recall; or one topic's full history |
+| `edit_mistakes` | rename, merge or retire a mistake, delete a marked answer |
 | `log_session` | add a study session |
 | `add_score` | add a test or paper mark, optionally tied to a past paper (e.g. `maths/2019/P1`) so it fills in the papers grid |
 | `log_practice` | record questions attempted (ESAT, BMO, MadAsMaths, review) for the daily list and ESAT stats |
 
 `get_overview` also shows today's maths list and ESAT accuracy, so the assistant can set ESAT-style questions on my weakest topics and log how I did.
+
+## Recurring mistakes
+
+The assistant decides what went wrong and whether it's the same habit as before, because that means reading the working. Everything after that is fixed rules in `web/learning.js`, which the PC app, phone app and connector all run, so they always agree.
+
+Marked answers and mistakes have their own sync counter (`sync.learnSeq`). An older PC app skips edit types it doesn't know but still counts them as applied, so they're never sent to it: they wait in the queue until the app is updated. Snapshots are stored in pieces, because a Durable Object value can't be over 2 MB.
 
 ## Phone app
 

@@ -3,7 +3,8 @@
    Edits are applied to the copy straight away (so the next question sees them) and stay queued
    until a push from the PC says it has applied them (data.sync.appliedSeq). */
 import '../../web/practice.js';                     // sets globalThis.Practice: daily list, paper catalogue
-const P = globalThis.Practice;
+import '../../web/learning.js';                     // sets globalThis.Learning: marked answers, recurring mistakes
+const P = globalThis.Practice, L = globalThis.Learning;
 
 const STAGES = ['Not started', 'Taught', 'Notes', 'Practised', 'Confident'];
 const RAG_DAYS = { red: 2, amber: 7, green: 21 };
@@ -35,7 +36,8 @@ function normalise(data) {
   for (const k of ['log', 'scores', 'exams', 'practice']) d[k] = [...(d[k] || [])];
   d.settings = { ...(d.settings || {}) };
   d.custom = { units: [], topics: {}, ...(d.custom || {}) };
-  return d;
+  for (const k of ['answers', 'topicLog']) if (Array.isArray(d[k])) d[k] = d[k].map(x => ({ ...x }));
+  return L.ensure(d);
 }
 
 function buildModel(curriculum, data) {
@@ -69,6 +71,7 @@ function buildModel(curriculum, data) {
 
 /* Same effect as clicking the stage / RAG buttons in the app, at the time the edit was made. */
 export function applyOp(data, op) {
+  if (L.applyOp(data, op)) return;
   if (op.type === 'topic') {
     const cur = { ...(data.topics[op.key] || {}) };
     if ('stage' in op) {
@@ -81,6 +84,7 @@ export function applyOp(data, op) {
     }
     if ('note' in op) { if (op.note) cur.note = op.note; else delete cur.note; }
     if (cur.stage || cur.rag || cur.note) data.topics[op.key] = cur; else delete data.topics[op.key];
+    L.recordTopic(data, op.key, op, op.at, op.src);
   } else if (op.type === 'log' && !data.log.some(e => e.id === op.entry.id)) data.log.push(op.entry);
   else if (op.type === 'score' && !data.scores.some(e => e.id === op.entry.id)) data.scores.push(op.entry);
   else if (op.type === 'practice') { data.practice = data.practice || []; if (!data.practice.some(e => e.id === op.entry.id)) data.practice.push(op.entry); }
@@ -122,14 +126,28 @@ export function dailyTargets(t) {
 const OTHER_SUBJECT = { id: 'other', name: 'Other' };
 const scoreSubject = (model, s) => (s === 'other' ? OTHER_SUBJECT : subjectOf(model, s));
 
-/* ---------- storage ---------- */
+/* ---------- storage ----------
+   A Durable Object value can't be bigger than 2 MB, so the snapshot is stored as JSON in pieces. */
+const PIECE = 400000;                                  // characters; under 1 MB even if every one takes 2 bytes
+async function readSnap(storage) {
+  const meta = await storage.get('snap');
+  if (!meta) return (await storage.get('snapshot')) || null;          // saved before the split
+  const parts = await Promise.all(Array.from({ length: meta.parts }, (_, i) => storage.get(`snap:${i}`)));
+  return { ...JSON.parse(parts.join('')), pushedAt: meta.pushedAt };
+}
+/* Marked answers and mistakes have their own counter (learnSeq). A PC app from before they existed skips op
+   types it doesn't know but still counts them as applied, which would lose them. With a separate counter they
+   aren't sent to it, and wait here until the app is updated. */
+const isLearn = op => L.LEARN_OPS.includes(op.type);
+const unapplied = (ops, sync) => ops.filter(o => o.seq > ((sync && (isLearn(o) ? sync.learnSeq : sync.appliedSeq)) || 0));
+
 export async function loadView(storage) {
-  const snap = await storage.get('snapshot');
+  const snap = await readSnap(storage);
   if (!snap) return null;
-  const data = normalise(snap.data), applied = (data.sync && data.sync.appliedSeq) || 0;
-  const pending = ((await storage.get('ops')) || []).filter(o => o.seq > applied);
+  const data = normalise(snap.data);
+  const pending = unapplied((await storage.get('ops')) || [], data.sync);
   pending.forEach(op => applyOp(data, op));
-  return { data, model: buildModel(snap.curriculum, data), pushedAt: snap.pushedAt, pending: pending.length };
+  return { data, curriculum: snap.curriculum, model: buildModel(snap.curriculum, data), pushedAt: snap.pushedAt, pending: pending.length };
 }
 
 async function queue(storage, ops) {
@@ -141,14 +159,17 @@ async function queue(storage, ops) {
 
 export async function push(storage, body, now) {
   if (!body || !body.data || !Array.isArray(body.curriculum)) throw new Error('expected { data, curriculum }');
-  const applied = (body.data.sync && body.data.sync.appliedSeq) || 0;
-  const ops = ((await storage.get('ops')) || []).filter(o => o.seq > applied);
-  await storage.put({ snapshot: { data: body.data, curriculum: body.curriculum, pushedAt: now }, ops });
+  const ops = unapplied((await storage.get('ops')) || [], body.data.sync);
+  const json = JSON.stringify({ data: body.data, curriculum: body.curriculum }), pieces = {};
+  let parts = 0;
+  for (let i = 0; i < json.length; i += PIECE) pieces[`snap:${parts++}`] = json.slice(i, i + PIECE);
+  await storage.put({ ...pieces, snap: { parts, pushedAt: now }, snapshot: null, ops });
   return { ok: true, pending: ops.length };
 }
 
-export async function pendingOps(storage, after) {
-  return { ok: true, ops: ((await storage.get('ops')) || []).filter(o => o.seq > after) };
+/* learn = null means the caller is an older PC app */
+export async function pendingOps(storage, after, learn = null) {
+  return { ok: true, ops: ((await storage.get('ops')) || []).filter(o => (isLearn(o) ? learn !== null && o.seq > learn : o.seq > after)) };
 }
 
 /* ---------- lookups ---------- */
@@ -212,7 +233,7 @@ export const TOOLS = [
   {
     name: 'update_topics',
     title: 'Update topics',
-    description: 'Set the stage, red/amber/green rating and/or note of one or more topics. Rate from evidence of how the student actually did in this conversation, not how it felt: red = could not start the question; amber = got there but needed notes or a worked example, or made slips; green = did an unseen exam-style question correctly with no notes. A rating schedules the next review (red 2 days, amber 7, green 21). Stages: 0 Not started, 1 Taught (covered in class), 2 Notes (made own notes), 3 Practised (done questions), 4 Confident (could answer an exam question cold). All updates are checked first; if any is invalid, nothing is saved.',
+    description: 'Set the stage, red/amber/green rating and/or note of one or more topics. For a question you marked, use mark_answers instead. Old notes and ratings are kept in the topic history. Rate from evidence of how the student actually did in this conversation, not how it felt: red = could not start the question; amber = got there but needed notes or a worked example, or made slips; green = did an unseen exam-style question correctly with no notes. A rating schedules the next review (red 2 days, amber 7, green 21). Stages: 0 Not started, 1 Taught (covered in class), 2 Notes (made own notes), 3 Practised (done questions), 4 Confident (could answer an exam question cold). All updates are checked first; if any is invalid, nothing is saved.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -224,7 +245,7 @@ export const TOOLS = [
               topic: { type: 'string', description: 'Topic key from find_topics (or an exact topic name if it is unique).' },
               stage: { type: 'integer', minimum: 0, maximum: 4 },
               rag: { type: 'string', enum: ['red', 'amber', 'green', 'none'], description: '"none" clears the rating.' },
-              note: { type: 'string', maxLength: 500, description: 'Replaces the topic note. Empty string clears it.' },
+              note: { type: 'string', maxLength: 500, description: 'Replaces the topic note (the old one stays in its history). Empty string clears it.' },
             },
             required: ['topic'], additionalProperties: false,
           },
@@ -276,7 +297,7 @@ export const TOOLS = [
   {
     name: 'log_practice',
     title: 'Log practice questions',
-    description: 'Record individual questions the student attempted, for the daily maths list (review questions, ESAT questions, BMO problems, MadAsMaths problems) and ESAT accuracy stats. Log one attempt per question, with the result from how they actually did. For ESAT questions you set, give the ESAT topic key (find_topics with subject esat) so the attempt counts towards that topic. Ratings of A-level topics still go through update_topics.',
+    description: 'Record individual questions the student attempted, for the daily maths list (review questions, ESAT questions, BMO problems, MadAsMaths problems) and ESAT accuracy stats. Log one attempt per question, with the result from how they actually did. For ESAT questions you set, give the ESAT topic key (find_topics with subject esat) so the attempt counts towards that topic. Marked A-level questions go through mark_answers instead, never both.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -303,15 +324,100 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   },
+  {
+    name: 'mark_answers',
+    title: 'Save marked answers',
+    description: 'Save the result of every question you mark, straight after marking: marks, hints, feedback, and each thing that went wrong with its cause. This is the main way to record work. It also rates the topic and writes its note, so do NOT also call update_topics or log_practice for the same question. '
+      + 'Call get_insights first so you know the existing mistake ids. For each error decide whether it is the SAME underlying mistake as an existing one, even in a different topic or wording (stopping at x when the area was asked, and not rounding to the final form, are both "stops before the final answer"); if so pass that id, otherwise a short name for the habit, not the question. '
+      + 'Also list in avoided every known mistake that could have happened here but did not, unprompted: that is how one gets marked as fixed. All answers are checked first; if any is invalid, nothing is saved.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        answers: {
+          type: 'array', minItems: 1, maxItems: 30,
+          items: {
+            type: 'object',
+            properties: {
+              topic: { type: 'string', description: 'Topic key from find_topics (or an exact unique name). Leave out only if nothing fits.' },
+              title: { type: 'string', maxLength: 120, description: 'Short, e.g. "Open box, minimise card area".' },
+              question: { type: 'string', maxLength: 400, description: 'The question in brief, with its numbers, so it is not reused and can be retested in a new form.' },
+              got: { type: 'number', minimum: 0 },
+              max: { type: 'number', exclusiveMinimum: 0 },
+              hints: { type: 'string', enum: Object.keys(L.HINTS), description: 'Most help given before the final answer. none = did it alone; nudge; pointer = told which step or line; shown = a step was done for them, or the method was taught or printed on the page.' },
+              unseen: { type: 'boolean', description: 'False if they had seen this question or its answer. Default true.' },
+              errors: {
+                type: 'array', maxItems: 12, description: 'Everything that lost marks or would lose them in an exam. Empty if nothing did.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    mistake: { type: 'string', maxLength: 90, description: 'Existing mistake id, or a new name for the general habit, e.g. "Stops before the final answer".' },
+                    type: { type: 'string', enum: Object.keys(L.TYPES), description: 'The cause. ' + Object.entries(L.TYPES).map(([k, t]) => `${k}: ${t.hint}`).join('. ') + '. Ask whether they could explain the idea: if yes it is not concept.' },
+                    what: { type: 'string', maxLength: 240, description: 'What they actually did here, and the correct version.' },
+                    fix: { type: 'string', maxLength: 200, description: 'New mistakes only: a check they can do themselves to stop it, in one line.' },
+                    lost: { type: 'number', minimum: 0, description: 'Marks lost to this. 0 if caught in time or presentation only.' },
+                  },
+                  required: ['mistake', 'type', 'what'], additionalProperties: false,
+                },
+              },
+              avoided: { type: 'array', maxItems: 12, items: { type: 'string' }, description: 'Ids of known mistakes this question gave a real chance to make, and they did not, without being reminded.' },
+              method: { type: 'string', maxLength: 160, description: 'The method they chose, if there was a choice.' },
+              better: { type: 'string', maxLength: 200, description: 'A quicker or safer method, only if theirs was worse.' },
+              feedback: { type: 'string', maxLength: 600, description: 'What was good, what to change, what to test next.' },
+              rag: { type: 'string', enum: ['red', 'amber', 'green'], description: 'Override the rating. By default: green = unseen, no hints, full marks, no errors; red = under 40%; otherwise amber.' },
+              source: { type: 'string', enum: Object.keys(L.SOURCES), description: 'Default review.' },
+              paper: { type: 'string', maxLength: 80, description: 'Set or paper it came from, e.g. "Review paper 25 Dec Q3".' },
+              minutes: { type: 'number', minimum: 0, maximum: 600 },
+              date: { type: 'string', description: 'YYYY-MM-DD, default today. A past date is saved to the history but does not change the topic rating.' },
+            },
+            required: ['title', 'got', 'max', 'hints', 'errors'], additionalProperties: false,
+          },
+        },
+      },
+      required: ['answers'], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'get_insights',
+    title: 'Mistakes and understanding',
+    description: 'Recurring mistakes with their ids, gaps and lapses in understanding by topic, where marks go, and quicker methods to learn. Call it before setting questions (aim them at what it shows) and before marking (to reuse mistake ids). With a topic, returns everything that has happened on it: every past note, rating and marked answer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Optional topic key: full history of that topic.' },
+        subject: { type: 'string', description: 'Optional: maths, further, physics or esat.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'edit_mistakes',
+    title: 'Tidy the mistakes list',
+    description: 'Fix the mistakes list: rename or reword one, merge two that are really the same, retire one that no longer matters (or bring it back), or delete a marked answer saved by accident.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['update', 'merge', 'retire', 'restore', 'delete_answer'] },
+        id: { type: 'string', description: 'Mistake id (or the answer id for delete_answer).' },
+        into: { type: 'string', description: 'merge: the mistake id to keep.' },
+        name: { type: 'string', maxLength: 90 },
+        fix: { type: 'string', maxLength: 200 },
+        type: { type: 'string', enum: Object.keys(L.TYPES) },
+      },
+      required: ['action', 'id'], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
 ];
 
 export const INSTRUCTIONS = 'Study Tracker holds the student\'s A-level Maths, Further Maths and Physics revision progress, plus ESAT topics (subject esat: Maths 1, Maths 2, Physics). '
-  + 'Start a revision session with get_overview and test due, red and amber topics first. '
-  + 'Use find_topics to get keys before update_topics. After the student answers questions, rate the topics from how they actually did, '
-  + 'and log the session time with log_session. '
+  + 'Start a revision session with get_overview and get_insights. Test due, red and amber topics first, aim questions at recurring mistakes and gaps, and open a set with 3-5 quick recall questions from the forgotten facts listed. '
+  + 'Save every question you mark with mark_answers (it rates the topic and writes its note as well; use update_topics only for stages, or ratings with no marked question). Look for the cause of each error, not just the line: a mistake is recurring when the same habit shows up in different topics. '
+  + 'Log the session time with log_session. '
   + 'The overview has a daily maths list (review questions, ESAT questions, BMO and MadAsMaths problems). When asked for ESAT practice, set original ESAT-style questions: '
   + 'five options A-E, no calculator, about 90 seconds each (27 questions in 40 minutes), aimed at weak ESAT topics; reveal the answer and a short method after they answer. '
-  + 'Record every question attempted with log_practice. Edits reach the app on the student\'s PC next time it is open.';
+  + 'Record ESAT, BMO and MadAsMaths attempts with log_practice. Edits reach the app on the student\'s PC next time it is open.';
 
 const uid = now => now.toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -350,7 +456,7 @@ export async function callTool(storage, name, args, { now, tz }) {
     updates.forEach((u, i) => {
       const r = resolveTopic(model, String(u.topic || ''));
       if (r.error) return errors.push(`#${i + 1}: ${r.error}`);
-      const op = { type: 'topic', key: r.topic.key, at: now };
+      const op = { type: 'topic', key: r.topic.key, at: now, src: 'chat' };
       if (u.stage !== undefined) {
         if (!Number.isInteger(u.stage) || u.stage < 0 || u.stage > 4) return errors.push(`#${i + 1}: stage must be 0-4`);
         op.stage = u.stage;
@@ -360,13 +466,25 @@ export async function callTool(storage, name, args, { now, tz }) {
         op.rag = u.rag === 'none' ? '' : u.rag;
       }
       if (u.note !== undefined) op.note = String(u.note).trim().slice(0, 500);
-      if (Object.keys(op).length === 3) return errors.push(`#${i + 1}: nothing to change for ${r.topic.key}`);
+      if (Object.keys(op).length === 4) return errors.push(`#${i + 1}: nothing to change for ${r.topic.key}`);
       ops.push(op);
     });
     if (errors.length) return { error: `Nothing saved.\n${errors.join('\n')}` };
     await queue(storage, ops);
     ops.forEach(op => applyOp(data, op));
     return { text: `Saved ${ops.length} update${ops.length === 1 ? '' : 's'}:\n${ops.map(op => topicLine(model.topics.get(op.key), data, today, tz)).join('\n')}` };
+  }
+
+  if (name === 'mark_answers') return markAnswers(storage, view, args, { now, today, tz });
+  if (name === 'edit_mistakes') return editMistakes(storage, data, args, now);
+  if (name === 'get_insights') {
+    if (args.topic) {
+      const r = resolveTopic(model, String(args.topic));
+      return r.error ? { error: r.error } : { text: topicHistory(data, r.topic, today, tz) };
+    }
+    const subject = args.subject ? subjectOf(model, args.subject) : null;
+    if (args.subject && !subject) return { error: `Unknown subject "${args.subject}". Use maths, further, physics or esat.` };
+    return { text: insights(data, model, today, subject) };
   }
 
   if (name === 'log_practice') {
@@ -420,6 +538,107 @@ export async function callTool(storage, name, args, { now, tz }) {
   return { error: `Unknown tool ${name}` };
 }
 
+/* ---------- marked answers and mistakes ---------- */
+async function markAnswers(storage, view, args, { now, today, tz }) {
+  const { data, model } = view, list = Array.isArray(args.answers) ? args.answers : [];
+  if (!list.length || list.length > 30) return { error: 'answers must have 1-30 items' };
+  const ops = [], errors = [], fresh = [], rated = new Map();
+  list.forEach((a, i) => {
+    const t = a.topic ? resolveTopic(model, String(a.topic)) : {};
+    if (t.error) return errors.push(`#${i + 1}: ${t.error}`);
+    if (a.rag !== undefined && !['red', 'amber', 'green'].includes(a.rag)) return errors.push(`#${i + 1}: rag must be red, amber or green`);
+    const r = L.checkAnswer(data, { ...a, topic: t.topic && t.topic.key }, { today, now: now + i, id: uid(now + i) });
+    if (r.error) return errors.push(`#${i + 1}: ${r.error}`);
+    r.created.forEach(c => { fresh.push({ ...c, like: L.similar(data, c.set.name) }); ops.push({ type: 'mistake', ...c, at: now }); applyOp(data, ops[ops.length - 1]); });
+    ops.push({ type: 'answer', entry: r.entry, at: now }); applyOp(data, ops[ops.length - 1]);
+    if (t.topic && r.entry.date === today) {              // several questions on one topic: the worst result decides
+      const rag = a.rag || L.suggestRag(r.entry), prev = rated.get(t.topic.key);
+      if (!prev || RAG_RANK[rag] <= RAG_RANK[prev.rag]) rated.set(t.topic.key, { rag, note: L.autoNote(r.entry, data) });
+    }
+  });
+  if (errors.length) return { error: `Nothing saved.\n${errors.join('\n')}` };
+  for (const [key, x] of rated) { const op = { type: 'topic', key, at: now, src: 'marking', rag: x.rag, note: x.note, autoNote: true }; ops.push(op); applyOp(data, op); }
+  await queue(storage, ops);
+  const all = L.mistakes(data, today), touched = new Set(ops.filter(o => o.type === 'answer').flatMap(o => [...o.entry.errors.map(e => e.m), ...o.entry.avoided]));
+  const out = [`Saved ${list.length} marked answer${list.length === 1 ? '' : 's'}. No need for update_topics or log_practice.`];
+  for (const [key, x] of rated) out.push(`- ${label(model.topics.get(key))}: ${x.rag.toUpperCase()}`);
+  const hit = all.filter(m => touched.has(m.id));
+  if (hit.length) out.push(`\nMISTAKES TOUCHED\n${hit.map(mistakeLine).join('\n')}`);
+  const dupes = fresh.filter(f => f.like.length);
+  if (dupes.length) out.push(`\nPOSSIBLE DUPLICATES (if they are the same habit, call edit_mistakes with action merge)\n${dupes.map(f => `- new "${f.id}" looks like ${f.like.map(x => `"${x.id}"`).join(' or ')}`).join('\n')}`);
+  return { text: out.join('\n') };
+}
+async function editMistakes(storage, data, args, now) {
+  const { action } = args;
+  if (action === 'delete_answer') {
+    const a = data.answers.find(x => x.id === args.id);
+    if (!a) return { error: `No answer with id "${args.id}".` };
+    await queue(storage, [{ type: 'answer-del', id: a.id, at: now }]);
+    return { text: `Deleted "${a.title}" (${a.got}/${a.max}, ${a.date}). The topic rating is unchanged.` };
+  }
+  const id = L.findMistake(data, args.id || '');
+  if (!id) return { error: `No mistake "${args.id}". Use an id from get_insights.` };
+  let op;
+  if (action === 'merge') {
+    const to = L.findMistake(data, args.into || '');
+    if (!to || to === id) return { error: 'into must be a different existing mistake id' };
+    op = { type: 'mistake-merge', from: id, to };
+  } else if (action === 'retire' || action === 'restore') op = { type: 'mistake', id, set: { off: action === 'retire' } };
+  else if (action === 'update') {
+    const set = {};
+    for (const [k, n] of [['name', 90], ['fix', 200]]) if (args[k] !== undefined) set[k] = String(args[k]).trim().slice(0, n);
+    if (args.type !== undefined) { if (!Object.keys(L.TYPES).includes(args.type)) return { error: 'unknown type' }; set.type = args.type; }
+    if (!Object.keys(set).length || set.name === '') return { error: 'give a name, fix or type to change' };
+    op = { type: 'mistake', id, set };
+  } else return { error: 'unknown action' };
+  await queue(storage, [{ ...op, at: now }]);
+  return { text: action === 'merge' ? `Merged "${id}" into "${op.to}".` : `${{ retire: 'Retired', restore: 'Restored', update: 'Updated' }[action]} "${id}".` };
+}
+function mistakeLine(m) {
+  const state = { recurring: m.relapses ? `RECURRING, came back after being fixed` : 'RECURRING', once: 'seen once', fixed: `fixed ${m.fixedAt}`, faded: 'faded', retired: 'retired', unused: 'no examples' }[m.status];
+  return `- ${m.id} [${L.TYPES[m.type].label}] "${m.name}": ${state}, ${m.count}x${m.lost ? `, ${m.lost} ${m.lost === 1 ? 'mark' : 'marks'} lost` : ''}${m.last ? `, last ${m.last}` : ''}${m.status === 'recurring' ? `, clean chances ${m.clean}/${L.CLEAN_TO_FIX}` : ''}${m.fix ? `. Fix: ${m.fix}` : ''}`;
+}
+function insights(data, model, today, subject) {
+  const only = k => !subject || (model.topics.get(k) || { unit: {} }).unit.subject === subject;
+  const d = subject ? { ...data, answers: data.answers.filter(a => a.topic && only(a.topic)) } : data;
+  const s = L.summary(d, today), out = [];
+  if (!data.answers.length) return 'No marked answers saved yet. Save them with mark_answers as you mark, and recurring mistakes and gaps will show up here.';
+  out.push(`${subject ? `${subject.name}. ` : ''}LAST 30 DAYS: ${s.n} questions marked, ${s.got}/${s.max}${s.pct !== null ? ` (${s.pct}%${s.prevPct !== null ? `, was ${s.prevPct}% the 30 days before` : ''})` : ''}, ${s.alone || 0}% done with no hints, ${s.habitLost} marks lost to recurring mistakes.`);
+  const where = Object.entries(s.types).filter(([, t]) => t.n).sort((a, b) => b[1].lost - a[1].lost || b[1].n - a[1].n);
+  if (where.length) out.push(`WHERE MARKS GO: ${where.map(([k, t]) => `${L.TYPES[k].label} ${t.lost} (${t.n}x)`).join(', ')}`);
+  const pick = st => s.mistakes.filter(m => m.status === st);
+  const rec = pick('recurring');
+  out.push(`\nRECURRING MISTAKES (${rec.length}), worst first`);
+  rec.slice(0, 15).forEach(m => { out.push(mistakeLine(m)); m.hits.slice(-2).reverse().forEach(h => out.push(`    ${h.date} ${h.title}: ${h.what}`)); });
+  const once = pick('once');
+  if (once.length) out.push(`\nSEEN ONCE (${once.length}). Reuse the id if it happens again\n${once.slice(0, 40).map(m => `- ${m.id} [${L.TYPES[m.type].label}] "${m.name}"`).join('\n')}`);
+  const fixed = pick('fixed');
+  if (fixed.length) out.push(`\nFIXED, watch for a relapse: ${fixed.slice(0, 15).map(m => m.id).join(', ')}`);
+  const weak = s.topics.filter(t => !['secure', 'building'].includes(t.id) && model.topics.has(t.topic));
+  out.push(`\nUNDERSTANDING BY TOPIC (${weak.length} need work)`);
+  weak.slice(0, 20).forEach(t => out.push(`- ${L.VERDICTS[t.id].label.toUpperCase()}: ${label(model.topics.get(t.topic))}, ${t.got}/${t.max} over ${t.n}. ${t.why}. Next: ${L.VERDICTS[t.id].next}\n  key: ${t.topic}`));
+  const facts = [...d.answers].reverse().flatMap(a => a.errors.filter(e => e.type === 'recall').map(e => ({ e, t: a.topic })))
+    .filter(x => !x.t || s.topics.some(t => t.topic === x.t && ['recall', 'gap', 'lapse'].includes(t.id))).slice(0, 8);
+  if (facts.length) out.push(`\nFORGOTTEN FACTS for quick recall questions\n${facts.map(f => `- ${f.e.what || f.e.m}`).join('\n')}`);
+  if (s.better.length) out.push(`\nQUICKER METHODS TO PRACTISE\n${s.better.slice(0, 6).map(a => `- ${a.title}: ${a.method ? `used "${a.method}", ` : ''}better: ${a.better}`).join('\n')}`);
+  return out.join('\n');
+}
+function topicHistory(data, t, today, tz) {
+  const out = [topicLine(t, data, today, tz)], list = data.answers.filter(a => a.topic === t.key);
+  if (list.length) { const v = L.diagnose(list); out.push(`DIAGNOSIS: ${L.VERDICTS[v.id].label}. ${v.why}. Next: ${L.VERDICTS[v.id].next}`); }
+  const h = L.history(data, t.key);
+  out.push(`\nHISTORY (${h.length}), newest first`);
+  for (const x of h.slice(0, 40)) {
+    if (x.kind === 'topic') {
+      out.push(`- ${x.at ? isoDate(x.at, tz) : 'earlier'}${x.rag ? ` rated ${x.rag}` : ''}${x.stage !== undefined ? ` stage ${STAGES[x.stage] || x.stage}` : ''}${x.note !== undefined ? ` note: ${x.note || '(cleared)'}` : ''}`);
+    } else {
+      const a = x.a;
+      out.push(`- ${a.date} ANSWER ${a.id} "${a.title}" ${a.got}/${a.max}, ${L.HINTS[a.hints].toLowerCase()}${a.unseen ? '' : ', seen before'}${a.question ? `\n    question: ${a.question}` : ''}${a.errors.map(e => `\n    ${e.m} [${e.type}] -${e.lost}: ${e.what}`).join('')}${a.method ? `\n    method: ${a.method}${a.better ? `; better: ${a.better}` : ''}` : ''}${a.feedback ? `\n    feedback: ${a.feedback}` : ''}`);
+    }
+  }
+  return out.join('\n');
+}
+
 /* ---------- overview ---------- */
 function overview(view, now, today, tz) {
   const { data, model } = view, out = [];
@@ -442,6 +661,12 @@ function overview(view, now, today, tz) {
     out.push(`ESAT PRACTICE, LAST 30 DAYS: ${st.right}/${st.n} right. ${Object.entries(st.by).map(([m, b]) => `${P.MODULES[m] || m} ${b.right}/${b.n}${b.timed ? `, avg ${Math.round(b.secs / b.timed)}s (pace 89s)` : ''}`).join('; ')}`);
     const weakT = Object.entries(st.topics).filter(([, t]) => t.n >= 2 && t.right / t.n < 0.6).map(([k, t]) => `${(model.topics.get(k) || { name: k }).name} ${t.right}/${t.n}`);
     if (weakT.length) out.push(`ESAT topics to target: ${weakT.slice(0, 8).join('; ')}`);
+  }
+
+  if (data.answers.length) {
+    const rec = L.mistakes(data, today).filter(m => m.status === 'recurring');
+    out.push(`\nRECURRING MISTAKES (${rec.length}). get_insights has examples, gaps in understanding and the full id list`);
+    rec.slice(0, 5).forEach(m => out.push(mistakeLine(m)));
   }
 
   const weak = rated.filter(t => data.topics[t.key].rag !== 'green' && dueOf(t) > today).sort(byRag);
@@ -491,10 +716,11 @@ function overview(view, now, today, tz) {
    join the same queue and the PC applies them exactly like MCP edits. */
 
 export async function appState(storage, now) {
-  const snap = await storage.get('snapshot');
-  if (!snap) return { ok: false, error: 'The tracker has not synced yet. Open Study Tracker on the PC once.' };
   const view = await loadView(storage);
-  return { ok: true, data: view.data, curriculum: snap.curriculum, pushedAt: view.pushedAt, pending: view.pending, now };
+  if (!view) return { ok: false, error: 'The tracker has not synced yet. Open Study Tracker on the PC once.' };
+  /* the phone keeps its copy in localStorage (about 5 MB), so it gets recent history, not all of it */
+  const data = { ...view.data, answers: view.data.answers.slice(-600), topicLog: view.data.topicLog.slice(-1000) };
+  return { ok: true, data, curriculum: view.curriculum, pushedAt: view.pushedAt, pending: view.pending, now };
 }
 
 export async function appOps(storage, body, { now, tz }) {
@@ -515,6 +741,15 @@ export async function appOps(storage, body, { now, tz }) {
       if ('note' in o) op.note = String(o.note).trim().slice(0, 500);
       if (Object.keys(op).length === 4) return errors.push(`#${i + 1}: nothing to change`);
       return ops.push(op);
+    }
+    if (o.type === 'answer-del') {
+      if (!view.data.answers.some(a => a.id === o.id)) return errors.push(`#${i + 1}: unknown answer`);
+      return ops.push({ type: 'answer-del', id: o.id, at, cid });
+    }
+    if (o.type === 'mistake') {                           // the phone can retire or restore one; wording is done in chat or on the PC
+      if (!Object.prototype.hasOwnProperty.call(view.data.mistakes, String(o.id))) return errors.push(`#${i + 1}: unknown mistake`);
+      if (!o.set || typeof o.set.off !== 'boolean') return errors.push(`#${i + 1}: nothing to change`);
+      return ops.push({ type: 'mistake', id: o.id, set: { off: o.set.off }, at, cid });
     }
     if (o.type === 'practice') {
       const r = practiceEntry(o.entry, model, today, now);

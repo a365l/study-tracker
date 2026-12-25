@@ -264,3 +264,18 @@ input:focus,select:focus,textarea:focus,button:focus-visible{border-color:#6f8a2
 .auto i{width:8px;height:8px;border-radius:50%;background:var(--acc2);animation:pulse 1.6s infinite;flex:none}
 .auto small{display:block;color:var(--dim2);font-size:12px}
 .auto button{min-height:38px;font-size:13px}
+
+/* mistakes */
+.mk{border-top:1px solid #171b23}
+.mk summary{display:flex;align-items:center;gap:10px;min-height:54px;padding:8px 2px;list-style:none;cursor:pointer}
+.mk summary::-webkit-details-marker{display:none}
+.mk summary .grow,.card .tline .grow{min-width:0}
+.mk summary b{font-size:15px;font-weight:600}
+.mk summary small,.card .tline small{display:block;color:var(--dim2);font-size:12.5px;white-space:normal}
+.mk .pill,.card .tline .pill{flex:none}
+.dots{display:inline-flex;gap:4px;flex:none}
+.dots i{width:8px;height:8px;border-radius:50%;background:#1c212b;border:1px solid var(--line2)}
+.dots i.on{background:var(--green);border-color:var(--green)}
+.fix{margin:4px 0 8px;padding:8px 12px;border-left:3px solid var(--acc);background:#12151c;border-radius:0 9px 9px 0;font-size:14px}
+.hit{margin:4px 2px 9px;font-size:14px;line-height:1.5;color:#c9cfdb}
+.hit b{color:var(--tx);font-weight:600}

@@ -45,7 +45,7 @@ export async function route(request, storage, env, stub) {
   }
   try {
     if (url.pathname === '/sync/push' && request.method === 'POST') return json(await push(storage, await request.json(), ctx.now));
-    if (url.pathname === '/sync/ops' && request.method === 'GET') return json(await pendingOps(storage, Number(url.searchParams.get('after')) || 0));
+    if (url.pathname === '/sync/ops' && request.method === 'GET') return json(await pendingOps(storage, Number(url.searchParams.get('after')) || 0, url.searchParams.has('learn') ? Number(url.searchParams.get('learn')) || 0 : null));
   } catch (err) {
     return new Response(JSON.stringify({ ok: false, error: err.message }), { status: 400, headers: { 'Content-Type': 'application/json' } });
   }

@@ -38,7 +38,7 @@ ok((await tool('get_overview')).isError, 'overview before push is an error');
 const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
 ok(init.result.protocolVersion === '2025-06-18' && init.result.capabilities.tools, 'initialize');
 ok((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion === '2025-06-18', 'falls back to a known version');
-ok((await rpc('tools/list')).result.tools.length === 6, 'six tools');
+ok((await rpc('tools/list')).result.tools.length === 9, 'nine tools');
 ok((await rpc('nope')).error.code === -32601, 'unknown method');
 ok((await send('/mcp/mcp-secret', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })).status === 202, 'notification 202');
 ok((await send('/mcp/mcp-secret')).status === 405, 'GET 405');
@@ -148,5 +148,92 @@ ok(/ESAT questions: 1\/3/.test(ov3) && !/MadAsMaths: /.test(ov3), 'phone targets
 const del = await (await app('ops', { ops: [{ type: 'practice-del', id: 'p1', cid: 'c12' }] })).json();
 ok(del.ok && !del.data.practice.some(p => p.id === 'p1'), 'phone can delete an attempt');
 ok((await (await sync('/sync/ops?after=0')).json()).ops.some(o => o.type === 'practice-del' && o.id === 'p1'), 'delete reaches the PC queue');
+
+/* ---------- marked answers, recurring mistakes, topic history ---------- */
+const L = globalThis.Learning, tx = r => r.content[0].text, addD = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
+const cts = 'maths/pure/y1-quadratics/completing-the-square', disc = 'maths/pure/y1-quadratics/the-discriminant', bub = 'further/d1/algorithms/bubble-sort';
+// start clean: no demo answers
+const base = { ...demo, answers: [], mistakes: {}, topics: { ...demo.topics, [cts]: { stage: 3, rag: 'amber', reviewedAt: Date.parse(addD(today, -9)), at: Date.parse(addD(today, -9)), note: 'the old note' } }, sync: { appliedSeq: 1e6 } };
+delete base.topicLog;
+await sync('/sync/push', { data: base, curriculum });
+store.set('seq', 1e6);
+ok(/No marked answers saved yet/.test(tx(await tool('get_insights'))), 'insights when empty');
+const ans = (o = {}) => ({ topic: cts, title: 'Q', got: 3, max: 4, hints: 'none', errors: [], ...o });
+const stop = { mistake: 'Stops before the final answer', type: 'reading', what: 'gave x, not the area', fix: 'Reread the question', lost: 1 };
+for (const [bad, why] of [[ans({ got: 5 }), 'got > max'], [ans({ hints: 'lots' }), 'hints'], [ans({ errors: [{ ...stop, type: 'silly' }] }), 'type'], [ans({ errors: [{ ...stop, lost: 3 }] }), 'lost too many'],
+  [ans({ avoided: ['never-heard-of-it'] }), 'avoided unknown'], [ans({ topic: 'zzz' }), 'topic'], [ans({ date: '2999-01-01' }), 'future'], [ans({ title: '' }), 'title']]) {
+  const r = await tool('mark_answers', { answers: [ans(), bad] });
+  ok(r.isError && tx(r).startsWith('Nothing saved'), `mark_answers rejects ${why}`);
+}
+ok((await (await sync('/sync/ops?after=0&learn=0')).json()).ops.length === 0, 'rejected answers queue nothing');
+
+// one mistake, once, today: rates the topic, writes a note, keeps the old one in the history
+let r = await tool('mark_answers', { answers: [ans({ title: 'Box', errors: [stop], question: 'Open box, V = 500' })] });
+ok(!r.isError && /AMBER/.test(tx(r)) && /seen once/.test(tx(r)), 'first time is seen once');
+r = tx(await tool('get_insights', { topic: cts }));
+ok(/the old note/.test(r) && /Box/.test(r) && /note: \d+ \w+: Box 3\/4/.test(r), 'topic history keeps the replaced note');
+// the same habit in another topic, by name: recurring
+r = await tool('mark_answers', { answers: [ans({ topic: disc, title: 'Range of k', errors: [{ ...stop, mistake: 'stops before the FINAL answer' }] })] });
+ok(/RECURRING, 2x, 2 marks lost/.test(tx(r)), 'second topic makes it recurring, name matched');
+r = await tool('mark_answers', { answers: [ans({ topic: bub, title: 'Sort', got: 1, errors: [{ mistake: 'Stopping before final answer', type: 'reading', what: 'x', lost: 1 }] })] });
+ok(/POSSIBLE DUPLICATES/.test(tx(r)) && /"stops-before-the-final-answer"/.test(tx(r)), 'warns about a likely duplicate');
+ok(/RED/.test(tx(r)), 'under 40% is red');
+ok(/Merged/.test(tx(await tool('edit_mistakes', { action: 'merge', id: 'stopping-before-final-answer', into: 'stops-before-the-final-answer' }))), 'merge');
+ok(/RECURRING, 3x/.test(tx(await tool('get_insights'))) && !/stopping-before-final/.test(tx(await tool('get_insights'))), 'merged into one');
+ok(/RECURRING MISTAKES \(1\)/.test(tx(await tool('get_overview'))), 'overview lists it');
+ok((await tool('edit_mistakes', { action: 'merge', id: 'stops-before-the-final-answer', into: 'nope' })).isError, 'bad merge');
+// green needs unseen, alone, full marks; a past date never changes the rating
+r = await tool('mark_answers', { answers: [ans({ got: 4, hints: 'nudge' })] }); ok(/AMBER/.test(tx(r)), 'full marks with a nudge is amber');
+r = await tool('mark_answers', { answers: [ans({ got: 4 })] }); ok(/GREEN/.test(tx(r)), 'green');
+r = await tool('mark_answers', { answers: [ans({ got: 0, date: addD(today, -5) })] }); ok(!/RED|AMBER|GREEN/.test(tx(r)), 'backfill leaves the rating');
+r = await tool('mark_answers', { answers: [ans({ got: 4 }), ans({ got: 1 })] }); ok(/: RED/.test(tx(r)) && !/: GREEN/.test(tx(r)), 'worst answer decides');
+
+// an old PC app: no "learn" parameter, knows nothing about answers, applies the rest. Nothing may be lost.
+const oldPull = (await (await sync('/sync/ops?after=1000000')).json()).ops;
+ok(oldPull.length && oldPull.every(o => o.type === 'topic'), 'old app is only sent what it understands');
+const lastOld = oldPull[oldPull.length - 1].seq, nAns = (await (await app('state')).json()).data.answers.length;
+await sync('/sync/push', { data: { ...base, sync: { appliedSeq: lastOld } }, curriculum });
+ok((await (await app('state')).json()).data.answers.length === nAns && /RECURRING, 3x/.test(tx(await tool('get_insights'))), 'answers survive a push from an old app');
+const learnOps = (await (await sync(`/sync/ops?after=${lastOld}&learn=0`)).json()).ops;
+ok(learnOps.filter(o => o.type === 'answer').length === nAns && learnOps.every(o => L.LEARN_OPS.includes(o.type)), 'the updated app then gets all of them');
+const pcData = L.ensure(structuredClone(base)); learnOps.forEach(o => L.applyOp(pcData, o));
+const acked = await (await sync('/sync/push', { data: { ...pcData, sync: { appliedSeq: lastOld, learnSeq: learnOps[learnOps.length - 1].seq } }, curriculum })).json();
+ok(acked.pending === 0 && /RECURRING, 3x/.test(tx(await tool('get_insights'))), 'acknowledged and still there');
+
+// snapshots bigger than the storage limit are split and come back whole
+const bigText = 'π≤√'.repeat(200), big = { ...pcData, topicLog: Array.from({ length: 2500 }, (_, i) => ({ k: cts, at: i, note: bigText, src: 'x' })) };
+await sync('/sync/push', { data: { ...big, sync: { appliedSeq: 2e6, learnSeq: 2e6 } }, curriculum });
+ok([...store.entries()].filter(([k]) => k.startsWith('snap:')).length > 3 && [...store.values()].every(v => JSON.stringify(v ?? null).length * 2 < 2e6), 'every stored piece is under 2 MB');
+ok((tx(await tool('get_insights', { topic: cts })).match(/π≤√/g) || []).length > 1000 && (await (await app('state')).json()).data.topicLog.length === 1000, 'reads back whole, phone copy trimmed');
+store.set('snapshot', { data: demo, curriculum, pushedAt: 1 }); store.delete('snap');
+ok(/DUE FOR REVIEW/.test(tx(await tool('get_overview'))), 'still reads a snapshot saved before the split');
+
+// phone: retire and delete
+await sync('/sync/push', { data: { ...pcData, sync: { appliedSeq: 2e6, learnSeq: 2e6 } }, curriculum }); store.set('seq', 2e6);
+const ret = await (await app('ops', { ops: [{ type: 'mistake', id: 'stops-before-the-final-answer', set: { off: true, name: 'hacked' }, cid: 'm1' }] })).json();
+ok(ret.ok && ret.data.mistakes['stops-before-the-final-answer'].off && ret.data.mistakes['stops-before-the-final-answer'].name !== 'hacked', 'phone can retire, not reword');
+ok(!(await (await app('ops', { ops: [{ type: 'mistake', id: 'constructor', set: { off: true } }] })).json()).ok, 'unknown mistake refused');
+
+/* the rules on their own, over made-up days */
+const day = n => addD('2026-01-01T00:00:00Z', n), D0 = () => L.ensure({ topics: {} });
+const put = (d, n, o) => { const c = L.checkAnswer(d, { title: `q${n}`, topic: 't', got: 2, max: 4, hints: 'none', errors: [], date: day(n), ...o }, { today: day(400), now: n, id: `i${n}-${d.answers.length}` }); assert.ok(!c.error, c.error); c.created.forEach(m => L.applyOp(d, { type: 'mistake', ...m, at: 1 })); L.applyOp(d, { type: 'answer', entry: c.entry }); };
+const E = (type, mistake = 'the habit') => ({ errors: [{ mistake, type, what: 'w', lost: 1 }] }), mk = (d, n) => L.mistakes(d, day(n))[0];
+let d = D0(); put(d, 1, E('algebra')); put(d, 1, { ...E('algebra'), title: 'other question, same topic and day' });
+ok(mk(d, 2).status === 'once', 'two in one sitting on one topic is not a habit yet');
+ok(mk(d, 90).status === 'faded', 'a one-off fades');
+put(d, 3, E('algebra')); ok(mk(d, 4).status === 'recurring' && mk(d, 90).status === 'recurring', 'a second day makes it one, and habits do not fade');
+for (let i = 0; i < 3; i++) put(d, 5, { got: 4, avoided: ['the-habit'] });
+ok(mk(d, 6).status === 'recurring', 'three clean on one day is not enough');
+put(d, 7, { got: 4, avoided: ['the habit'] }); ok(mk(d, 8).status === 'fixed', 'clean on a second day fixes it');
+put(d, 9, E('algebra')); ok(mk(d, 10).status === 'recurring' && mk(d, 10).relapses === 1 && mk(d, 10).clean === 0, 'a relapse');
+const verdict = x => L.topics(x)[0].id;
+d = D0(); put(d, 1, { got: 4 }); ok(verdict(d) === 'building', 'one answer proves little');
+put(d, 3, { got: 4 }); ok(verdict(d) === 'secure', 'two good days is secure');
+put(d, 20, E('concept')); ok(verdict(d) === 'lapse', 'used to get it: lapse');
+put(d, 21, { got: 4, hints: 'shown' }); ok(verdict(d) === 'lapse', 'being shown it does not clear it');
+put(d, 22, { got: 4 }); put(d, 22, { got: 4 }); ok(verdict(d) === 'lapse', 'one good day does not clear it');
+put(d, 25, { got: 4 }); ok(verdict(d) === 'secure', 'two good days clear it');
+d = D0(); put(d, 1, E('method')); ok(verdict(d) === 'gap', 'gap'); d = D0(); put(d, 1, E('recall')); ok(verdict(d) === 'recall', 'recall');
+d = D0(); put(d, 1, E('slip')); put(d, 2, E('communication')); ok(verdict(d) === 'slips', 'slips'); d = D0(); put(d, 1, { got: 4, hints: 'shown' }); put(d, 2, { got: 4, hints: 'pointer' }); ok(verdict(d) === 'hints', 'hints');
 
 console.log(`all ${passed} checks passed`);

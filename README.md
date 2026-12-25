@@ -16,6 +16,11 @@ A desktop app I use to track my A-level revision for Maths, Further Maths and Ph
 - **Study log.** Log sessions by hand, run a timer, or let it log automatically while you rate topics. Shows a weekly total and the last 8 weeks.
 - **Scores.** Class tests, homework and mocks, plotted over time per subject.
 - **Today page**, the same setup as the phone app: exam countdowns, today's numbers, the daily maths list next to the question panel, and everything due for review. The daily maths list: review questions (10 is the standard set, more when reviews have piled up), a couple of ESAT questions, BMO problems and MadAsMaths problems. ESAT questions are generated fresh every time from about 40 question types across Maths 1, Maths 2 and Physics, no calculator and timed against the real pace (27 questions in 40 minutes), and weighted towards the ESAT topics I'm weakest on. BMO and MadAsMaths give me one real question at a time (e.g. BMO1 2019 Q3), linked straight to its paper, leaning towards the easier end first. It stays until I finish it or ask for a new one; solved questions never come back and ones I got stuck on return after three weeks. Accidental answers can be undone.
+- **Mistakes.** Every question marked in chat is saved with its marks, how much help I needed, and what went wrong and why. The page shows:
+  - *Recurring mistakes*: the same habit in two different questions, on different days or in different topics. Three clean chances in a row over at least two days and it counts as fixed; if it comes back it's flagged as a relapse.
+  - *Understanding*: each topic is a gap, a lapse (used to get it, now doesn't), forgotten facts, needs hints, just slips, or secure.
+  - *Why marks go*, by cause, and quicker methods for questions I did the slow way.
+  - *History*: every rating and note a topic has had. New notes no longer wipe out old ones.
 - **Past papers.** A grid of every paper for A-level Maths, Further Maths and Physics, plus ENGAA and NSAA (old ESAT-style papers), ESAT practice tests, Oxford PAT and BMO. Each square shows my best mark, coloured, and a chart tracks marks over time.
 - **Visuals** (all drawn on a canvas, no chart library):
   - *Mastery orbit*: each chapter is a planet. The more confident I am, the closer it orbits to the core, and the more topic stages are done, the bigger it is. Click a planet to jump to that chapter.
@@ -62,6 +67,8 @@ web/                      the UI: index.html, app.js, visuals.js (canvas charts)
 curriculum/               course definitions + checked revision links (resources.json)
 demo/data.json            sample data used for the screenshot and the live demo
 web/practice.js           ESAT question generators, past paper and problem lists, daily list rules (shared with the phone app)
+web/learning.js           rules for recurring mistakes and topic diagnosis (shared with the phone app and connector)
+web/mistakes.js           the Mistakes page and topic history
 web/extras.js             the Practice and Past papers pages
 mobile/                   the phone app: plain HTML, CSS and JS, works offline once installed
 tools/make_demo_data.py   generates the demo data by simulating a term of study

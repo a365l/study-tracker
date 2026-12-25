@@ -15,7 +15,7 @@ async function answer(msg, storage, ctx) {
       return { jsonrpc: '2.0', id, result: {
         protocolVersion: VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[1],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'study-tracker', title: 'Study Tracker', version: '1.0.0' },
+        serverInfo: { name: 'study-tracker', title: 'Study Tracker', version: '1.1.0' },
         instructions: INSTRUCTIONS,
       } };
     case 'ping':

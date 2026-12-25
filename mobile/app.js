@@ -51,7 +51,7 @@ const RAG = {
 const RAG_RANK = { red: 0, amber: 1, green: 2 };
 const ACTIVITIES = ['Class', 'Study session', 'Notes', 'Questions', 'Past paper', 'Flashcards / recall', 'Review', 'Homework', 'Other'];
 const SCORE_KINDS = ['Class test', 'End-of-chapter test', 'Homework', 'Mock', 'Past paper', 'Other'];
-const P = window.Practice;
+const P = window.Practice, LR = window.Learning;
 const SVG = p => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const ICON = {
   today: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'),
@@ -66,6 +66,7 @@ const ICON = {
   pen: SVG('<path d="M4 20l4-1 11-11-3-3L5 16z"/>'),
   undo: SVG('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
   trash: SVG('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  mistakes: SVG('<path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.4v.1"/>'),
   link: SVG('<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>'),
 };
 
@@ -118,9 +119,11 @@ function normalise(d) {
   for (const k of ['log', 'scores', 'exams', 'practice']) out[k] = [...(out[k] || [])];
   out.custom = { units: [], topics: {}, ...(out.custom || {}) };
   out.settings = { ...(out.settings || {}) };
-  return out;
+  for (const k of ['answers', 'topicLog']) if (Array.isArray(out[k])) out[k] = out[k].map(x => ({ ...x }));
+  return LR.ensure(out);
 }
 function applyOp(data, op) {
+  if (LR.applyOp(data, op)) return;
   if (op.type === 'topic') {
     const cur = { ...(data.topics[op.key] || {}) };
     if ('stage' in op) { cur.stage = op.stage; cur.at = op.at; if (op.stage > 0) cur.taughtAt = cur.taughtAt || op.at; }
@@ -129,6 +132,7 @@ function applyOp(data, op) {
     }
     if ('note' in op) { if (op.note) cur.note = op.note; else delete cur.note; }
     if (cur.stage || cur.rag || cur.note) data.topics[op.key] = cur; else delete data.topics[op.key];
+    LR.recordTopic(data, op.key, op, op.at, op.src || 'phone');
   } else if (op.type === 'log' && !data.log.some(e => e.id === op.entry.id)) data.log.push(op.entry);
   else if (op.type === 'score' && !data.scores.some(e => e.id === op.entry.id)) data.scores.push(op.entry);
   else if (op.type === 'practice' && !data.practice.some(e => e.id === op.entry.id)) data.practice.push(op.entry);
@@ -316,10 +320,10 @@ function layoutFor() {
 const TABS = {
   cover: [['today', 'Today', ICON.today], ['quiz', 'Quiz', ICON.quiz], ['due', 'Due', ICON.due]],
   phone: [['today', 'Today', ICON.today], ['practice', 'Practice', ICON.practice], ['topics', 'Topics', ICON.topics], ['papers', 'Papers', ICON.papers], ['log', 'Log', ICON.log]],
-  wide: [['today', 'Today', ICON.today], ['practice', 'Practice', ICON.practice], ['topics', 'Topics', ICON.topics], ['papers', 'Papers', ICON.papers], ['log', 'Log', ICON.log]],
+  wide: [['today', 'Today', ICON.today], ['practice', 'Practice', ICON.practice], ['mistakes', 'Mistakes', ICON.mistakes], ['topics', 'Topics', ICON.topics], ['papers', 'Papers', ICON.papers], ['log', 'Log', ICON.log]],
 };
 /* tabs that exist in one layout but not another map across when the screen changes (fold/unfold) */
-const TAB_MAP = { cover: { practice: 'quiz', topics: 'due', papers: 'today', log: 'today' }, phone: { quiz: 'practice', due: 'practice' }, wide: { quiz: 'practice', due: 'practice' } };
+const TAB_MAP = { cover: { practice: 'quiz', topics: 'due', papers: 'today', log: 'today', mistakes: 'today' }, phone: { quiz: 'practice', due: 'practice', mistakes: 'today' }, wide: { quiz: 'practice', due: 'practice' } };
 
 /* ---------- render ---------- */
 const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
@@ -377,6 +381,7 @@ function wideHTML() {
   else if (UI.tab === 'practice') { left = viewPractice('wide'); right = statsPane(); }
   else if (UI.tab === 'topics') { left = viewTopics('wide'); right = UI.sel ? `<div class="screen">${topicPanel(UI.sel)}</div>` : unitPane(); }
   else if (UI.tab === 'papers') { left = viewPapers('wide'); right = papersSide(); }
+  else if (UI.tab === 'mistakes') { left = `<div class="screen"><h1 class="h">Mistakes</h1>${mistakesHTML()}</div>`; right = UI.sel ? `<div class="screen">${topicPanel(UI.sel)}</div>` : `<div class="screen">${answersCard()}</div>`; }
   else if (UI.tab === 'log') { left = viewLog('wide'); right = `<div class="screen">${logForm('session')}</div>`; }
   else { left = viewToday('wide'); right = UI.sel ? `<div class="screen">${topicPanel(UI.sel)}</div>` : `<div class="screen"><h2 class="h2">Due for review</h2>${reviewList('wide')}</div>`; }
   return `${rail}<main class="pane left" data-scroll="L-${UI.tab}">${left}</main><aside class="pane right" data-scroll="R-${UI.tab}">${right}</aside>`;
@@ -400,15 +405,64 @@ function viewToday(L) {
     return `<div class="screen">${demo}${autoChip()}
       <div class="hero"><span class="ring xl" style="--p:${dl.items.reduce((a, x) => a + Math.min(x.done, x.target), 0) / Math.max(1, dl.items.reduce((a, x) => a + x.target, 0))};--c:var(--acc)"><span>${dl.complete ? '✓' : dl.left}</span></span>
         <div><b>${dl.complete ? 'Maths done for today' : `${dl.left} to go`}</b><small>${due.length} due · ${fmtMins(week)} this week</small></div></div>
-      ${list}</div>`;
+      ${list}${mistakesCard(2)}</div>`;
   }
   return `<div class="screen">${demo}${autoChip()}
     <div class="tiles"><div class="tile"><small>Due</small><b>${due.length}</b></div><div class="tile"><small>Red</small><b style="${red ? `color:${RAG.red.color}` : ''}">${red}</b></div>
       <div class="tile"><small>This week</small><b>${fmtMins(week)}</b></div><div class="tile"><small>Streak</small><b>${streak}</b></div></div>
     ${list}
+    ${mistakesCard(3)}
     ${L === 'wide' ? '' : `<section class="card"><div class="card-h"><h2>Due for review</h2><span class="pill">${due.length}</span></div>${reviewList(L, 5)}</section>`}
     ${exams.length ? `<section class="card"><div class="card-h"><h2>Coming up</h2></div>${exams.map(e => `<div class="row"><span class="grow">${esc(e.name)}</span><span class="num">${dayDiff(today, e.date)}d</span></div>`).join('')}</section>` : ''}
   </div>`;
+}
+
+/* ---------- mistakes: rules in web/learning.js, wording and details from whoever marked the work ---------- */
+const dayText = iso => (iso === todayISO() ? 'today' : fmtDate(iso));
+const typePill = t => `<span class="pill" style="--pc:${LR.TYPES[t].color}">${LR.TYPES[t].label}</span>`;
+function mistakesCard(n) {
+  if (!D.answers.length) return '';
+  const rec = LR.mistakes(D, todayISO()).filter(m => m.status === 'recurring');
+  return `<section class="card"><div class="card-h"><h2>Watch out for</h2><span class="pill">${rec.length}</span></div>
+    ${rec.slice(0, n).map(m => `<div class="row"><span class="grow">${esc(m.name)}${m.fix ? `<small>${esc(m.fix)}</small>` : ''}</span><span class="num">${m.count}×</span></div>`).join('') || '<p class="hint">No recurring mistakes right now.</p>'}
+    <button class="link" data-a="mistakes">All mistakes and gaps</button></section>`;
+}
+function mistakeRow(m) {
+  return `<details class="mk"><summary>${typePill(m.type)}<span class="grow"><b>${esc(m.name)}</b><small>${m.count}×${m.lost ? ` · ${m.lost} ${m.lost === 1 ? 'mark' : 'marks'}` : ''}${m.last ? ` · last ${dayText(m.last)}` : ''}${m.relapses ? ' · came back' : ''}</small></span>
+      ${m.status === 'recurring' ? `<span class="dots" aria-label="${m.clean} of ${LR.CLEAN_TO_FIX} clean chances">${Array.from({ length: LR.CLEAN_TO_FIX }, (_, i) => `<i class="${i < m.clean ? 'on' : ''}"></i>`).join('')}</span>` : ''}</summary>
+    ${m.fix ? `<p class="fix">${esc(m.fix)}</p>` : ''}
+    ${[...m.hits].reverse().slice(0, 5).map(h => `<p class="hit"><b>${esc(h.title)}</b> ${esc(h.what || '')} <span class="hint">${dayText(h.date)}${h.lost ? ` · −${h.lost}` : ''}</span></p>`).join('')}
+    <button class="link" data-a="retire" data-id="${esc(m.id)}" data-off="${m.status === 'retired' ? '' : 1}">${m.status === 'retired' ? 'Bring back' : 'Retire this one'}</button></details>`;
+}
+function mistakesHTML() {
+  if (!D.answers.length) return '<p class="empty">Nothing here yet. Once your work is marked in chat, recurring mistakes and gaps show up here.</p>';
+  const s = LR.summary(D, todayISO()), by = st => s.mistakes.filter(m => m.status === st), rec = by('recurring');
+  const weak = s.topics.filter(t => M.topics.has(t.topic) && !['secure', 'building'].includes(t.id)).slice(0, 12);
+  const types = Object.entries(s.types).filter(([, t]) => t.n).sort((a, b) => b[1].lost - a[1].lost || b[1].n - a[1].n), top = Math.max(1, ...types.map(([, t]) => t.lost));
+  const rest = [['Seen once', by('once')], ['Fixed', by('fixed')], ['Retired', by('retired')]].filter(x => x[1].length);
+  return `<div class="tiles three"><div class="tile"><small>Marks, 30 days</small><b>${s.pct === null ? '–' : `${s.pct}%`}</b></div><div class="tile"><small>Lost to repeats</small><b>${s.habitLost}</b></div><div class="tile"><small>No hints</small><b>${s.alone === null ? '–' : `${s.alone}%`}</b></div></div>
+    <section class="card"><div class="card-h"><h2>Recurring</h2><span class="pill">${rec.length}</span><span class="hint">3 clean chances fixes one</span></div>${rec.map(mistakeRow).join('') || '<p class="hint">None right now.</p>'}</section>
+    ${weak.length ? `<section class="card"><div class="card-h"><h2>Understanding</h2></div>${weak.map(t => { const v = LR.VERDICTS[t.id];
+      return `<button class="tline" data-a="topic" data-key="${esc(t.topic)}"><span class="pill" style="--pc:${v.color}">${v.label}</span><span class="grow"><b>${esc(M.topics.get(t.topic).name)}</b><small>${esc(t.why)}</small></span></button>`; }).join('')}</section>` : ''}
+    ${types.length ? `<section class="card"><div class="card-h"><h2>Why marks go</h2></div>${types.map(([k, t]) => `<div class="stat"><span>${LR.TYPES[k].label}</span><span class="bar"><i style="width:${t.lost / top * 100}%;background:${LR.TYPES[k].color}"></i></span><span class="num">−${t.lost}</span><span class="num">${t.n}×</span></div>`).join('')}</section>` : ''}
+    ${s.better.length ? `<section class="card"><div class="card-h"><h2>Quicker methods</h2></div>${s.better.slice(0, 5).map(a => `<div class="row"><span class="grow">${esc(a.better)}<small>${esc(a.title)}</small></span></div>`).join('')}</section>` : ''}
+    ${rest.map(([n, l]) => `<section class="card"><div class="card-h"><h2>${n}</h2><span class="pill">${l.length}</span></div>${l.slice(0, 20).map(mistakeRow).join('')}</section>`).join('')}`;
+}
+function answerRow(a) {
+  const name = m => (D.mistakes[m] || { name: m }).name;
+  return `<details class="mk"><summary><span class="grow"><b>${esc(a.title)}</b><small>${dayText(a.date)}${a.hints === 'none' ? '' : ` · ${LR.HINTS[a.hints].toLowerCase()}`}</small></span><b class="num" style="color:${col(a.got / a.max * 10)}">${a.got}/${a.max}</b></summary>
+    ${a.question ? `<p class="hint">${esc(a.question)}</p>` : ''}${a.errors.map(e => `<p class="hit"><b>${esc(name(e.m))}</b> ${esc(e.what)}${e.lost ? ` <span class="hint">−${e.lost}</span>` : ''}</p>`).join('')}
+    ${a.better ? `<p class="fix">Quicker: ${esc(a.better)}</p>` : ''}${a.feedback ? `<p class="hit">${esc(a.feedback)}</p>` : ''}</details>`;
+}
+function answersCard() {
+  const l = [...D.answers].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 25);
+  return `<section class="card"><div class="card-h"><h2>Marked answers</h2><span class="pill">${D.answers.length}</span></div>${l.map(answerRow).join('') || '<p class="empty">Nothing marked yet.</p>'}</section>`;
+}
+function topicHistory(key) {
+  const h = LR.history(D, key), ans = D.answers.filter(a => a.topic === key), v = ans.length ? LR.diagnose(ans) : null;
+  if (h.length < 2 && !v) return '';
+  return `<div class="cap">History</div>${v ? `<p class="fix" style="border-color:${LR.VERDICTS[v.id].color}"><b>${LR.VERDICTS[v.id].label}.</b> ${esc(v.why)}. ${esc(LR.VERDICTS[v.id].next)}.</p>` : ''}
+    ${h.slice(0, 30).map(x => (x.kind === 'answer' ? answerRow(x.a) : `<div class="row">${x.rag && RAG[x.rag] ? `<span class="dot" style="background:${RAG[x.rag].color}"></span>` : ''}<span class="grow">${[x.rag ? (RAG[x.rag] ? `Rated ${RAG[x.rag].label.toLowerCase()}` : 'Rating cleared') : '', x.stage !== undefined ? STAGES[x.stage].label : '', x.at ? fmtDate(isoDate(x.at)) : ''].filter(Boolean).join(' · ')}${x.note !== undefined ? `<small>${esc(x.note) || 'Note cleared'}</small>` : ''}</span></div>`)).join('')}`;
 }
 
 /* ---------- reviews ---------- */
@@ -571,6 +625,7 @@ function topicPanel(key) {
     <div class="stages">${STAGES.slice(1).map((s, i) => `<button class="${(p.stage || 0) >= i + 1 ? 'on' : ''}" style="--c:${s.color}" data-a="stage" data-key="${esc(key)}" data-stage="${i + 1}">${s.label}</button>`).join('')}</div>
     <div class="cap">Note</div>
     <textarea id="tnote" data-key="${esc(key)}" rows="3" maxlength="500" placeholder="What tripped you up?">${esc(p.note || '')}</textarea>
+    ${topicHistory(key)}
     ${links.length ? `<div class="cap">Revision links</div><div class="links">${links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener"><span class="pill">${esc(l.site || 'Link')}</span><span class="ell">${esc(l.label)}</span></a>`).join('')}</div>` : ''}
   </div>`;
 }
@@ -660,6 +715,7 @@ function drawSheet() {
   else if (s.kind === 'log') { title = s.arg === 'session' ? 'Session' : 'Score'; body = logForm(s.arg); }
   else if (s.kind === 'settings') { title = 'Settings'; body = settingsHTML(); }
   else if (s.kind === 'scratch') { title = 'Scratchpad'; body = `<p class="qmini">${esc(UI.q ? UI.q.q : '')}</p>${scratchPane()}`; }
+  else if (s.kind === 'mistakes') { title = 'Mistakes'; body = mistakesHTML() + answersCard(); }
   else if (s.kind === 'refs') { title = s.arg === 'bmo' ? 'BMO' : 'MadAsMaths'; body = refList(s.arg); }
   el.className = `on ${s.kind}`;
   el.innerHTML = `<div class="sheet-bg" data-a="closesheet"></div><div class="sheet-box" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -694,6 +750,8 @@ const ACT = {
   tab(el) { if (el.dataset.src) UI.src = el.dataset.src; if (UI.tab === el.dataset.tab && el.dataset.tab === 'topics') { UI.unit = null; UI.sel = null; } goTab(el.dataset.tab); },
   settings() { UI.err = UI.status === 'error' || UI.status === 'offline' ? UI.err : ''; openSheet('settings'); },
   closesheet() { history.back(); },
+  mistakes() { if (UI.layout === 'wide') { UI.sel = null; return goTab('mistakes'); } openSheet('mistakes'); },
+  retire(el) { send({ type: 'mistake', id: el.dataset.id, set: { off: !!el.dataset.off } }); toast(el.dataset.off ? 'Retired' : 'Back on the list'); },
   daily(el) {
     const id = el.dataset.id;
     if (UI.layout === 'cover') { if (id === 'esat') return goTab('quiz'); if (id === 'review') return goTab('due'); return openSheet('refs', id); }

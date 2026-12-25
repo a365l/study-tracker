@@ -72,6 +72,39 @@ def load_units():
     return out
 
 
+# Made-up marked answers for the Mistakes page: (days before the end, topic, title, got, max, hints, errors, avoided, extra)
+MISTAKES = {
+    "stops-before-the-final-answer": ("Stops before the final answer", "reading", "Reread the last line of the question before moving on"),
+    "sign-lost-when-expanding": ("Sign lost when expanding", "algebra", "Expand the bracket on its own line first"),
+    "no-final-statement-in-a-proof": ("No final statement in a proof", "communication", "Learn the last sentence word for word"),
+    "answer-not-in-the-form-asked": ("Answer not in the form asked", "communication", "Underline the form in the question"),
+    "mixes-up-mass-and-weight": ("Mixes up mass and weight", "concept", "Ask: newtons or kilograms?"),
+}
+ANSWERS = [
+    (24, "maths/pure/y1-quadratics/the-discriminant", "Range of k", 6, 6, "none", [], [], {}),
+    (22, "physics/m3/3-1-motion/3-1-3-projectile-motion", "Ball off a cliff", 5, 7, "none", [("stops-before-the-final-answer", "Found the time, never the range", 2)], [], {}),
+    (17, "further/cp1/matrices/determinants", "Singular matrix", 3, 5, "pointer", [("sign-lost-when-expanding", "\u2212(k \u2212 2) written as \u2212k \u2212 2", 2)], ["stops-before-the-final-answer"], {}),
+    (13, "maths/pure/y1-quadratics/completing-the-square", "Minimum point", 3, 4, "none", [("sign-lost-when-expanding", "Lost the minus on the second bracket", 1)], [], {"method": "Expanded and compared", "better": "Halve the x coefficient straight away"}),
+    (9, "maths/pure/y1-quadratics/the-discriminant", "Line meets curve", 2, 6, "pointer", [("stops-before-the-final-answer", "Stopped at the values of k, no inequality", 2), ("sets-discriminant-to-zero-every-time", "Used = 0 for two roots, should be > 0", 2)], [], {}),
+    (6, "further/cp1/proof-induction/proof-by-mathematical-induction-including-series", "Sum of squares proof", 5, 6, "none", [("no-final-statement-in-a-proof", "Ended at the algebra", 1)], ["sign-lost-when-expanding"], {}),
+    (3, "physics/m3/3-1-motion/3-1-3-projectile-motion", "Kick at 30 degrees", 6, 7, "none", [("answer-not-in-the-form-asked", "Gave 5 s.f. from 2 s.f. data", 1)], ["stops-before-the-final-answer"], {}),
+    (1, "maths/pure/y1-quadratics/quadratic-graphs", "Sketch and range", 4, 5, "none", [("answer-not-in-the-form-asked", "Range not in set notation", 1)], ["sign-lost-when-expanding"], {"feedback": "Shape and turning point spot on."}),
+]
+EXTRA = {"sets-discriminant-to-zero-every-time": ("Sets the discriminant to zero every time", "concept", "Two roots > 0, one = 0, none < 0")}
+
+
+def marked(end):
+    names = {k: v for k, v in {**MISTAKES, **EXTRA}.items() if any(e[0] == k for a in ANSWERS for e in a[6])}
+    mistakes = {k: {"name": n, "type": t, "fix": f, "at": ms(end - dt.timedelta(days=24), 18)} for k, (n, t, f) in names.items()}
+    answers = []
+    for i, (ago, topic, title, got, top, hints, errors, avoided, extra) in enumerate(ANSWERS):
+        day = end - dt.timedelta(days=ago)
+        answers.append({"id": f"demo{i}", "date": day.isoformat(), "at": ms(day, 18), "topic": topic, "title": title, "src": "review",
+                        "got": got, "max": top, "hints": hints, "unseen": True,
+                        "errors": [{"m": m, "type": names[m][1], "what": w, "lost": n} for m, w, n in errors], "avoided": avoided, **extra})
+    return {"answers": answers, "mistakes": mistakes}
+
+
 def ms(day, hour, minute=0):
     return int(time.mktime(dt.datetime.combine(day, dt.time(hour, minute)).timetuple()) * 1000)
 
@@ -192,7 +225,7 @@ def build(end):
         "version": 1, "created": created,
         "units": units, "topics": topics, "custom": {"units": [], "topics": {}},
         "log": sorted(log, key=lambda e: e["at"]), "scores": scores, "trend": trend, "activity": activity,
-        "trash": [], "links": {},
+        "trash": [], "links": {}, **marked(end),
         "exams": [{"id": uid(rng, created), "name": "Year 12 mocks", "date": f"{end.year + (end.month > 6)}-06-08"},
                   {"id": uid(rng, created + 1), "name": "A-level exams start (estimate)", "date": f"{end.year + 1 + (end.month > 6)}-05-15"}],
         "settings": {"view": "overview", "year": 1, "scope": "current", "open": {}, "collapsed": {}, "timer": None,

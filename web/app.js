@@ -90,13 +90,13 @@ function migrate(d) {
   out.settings = { ...f.settings, ...(d.settings || {}) };
   out.settings.open = out.settings.open || {};
   out.settings.collapsed = out.settings.collapsed || {};
-  for (const k of ['log', 'scores', 'exams', 'trend', 'trash', 'practice']) if (!Array.isArray(out[k])) out[k] = [];
+  for (const k of ['log', 'scores', 'exams', 'trend', 'trash', 'practice', 'answers']) if (!Array.isArray(out[k])) out[k] = [];
   for (const k of ['units', 'topics', 'activity', 'links']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
   /* 1-10 ratings become RAG: 1-3 red, 4-6 amber, 7-10 green. The old number is left in place, unused. */
   for (const t of Object.values(out.topics)) if (t && t.conf && !t.rag) t.rag = ragFromNumber(t.conf);
   for (const u of Object.values(out.units)) if (u && u.conf && !u.rag) u.rag = ragFromNumber(u.conf);
   out.version = DATA_VERSION;
-  return out;
+  return Learning.ensure(out);                         /* marked answers, mistakes, topic history (web/learning.js) */
 }
 
 /* Demo data ends on a fixed day. Move every date and timestamp by the same number of days so it ends today. */
@@ -366,6 +366,7 @@ function snapshotTrend() {
   if (D.trend.length > 1500) D.trend.splice(0, D.trend.length - 1500);
 }
 function setStage(tkey, stage) {
+  Learning.recordTopic(D, tkey, { stage: Math.max(0, stage) }, Date.now(), 'app');
   const cur = D.topics[tkey] || {};
   if (stage <= 0) {
     if (cur.note || cur.rag) D.topics[tkey] = { ...cur, stage: 0, at: Date.now() };
@@ -374,6 +375,7 @@ function setStage(tkey, stage) {
   autoTouch(tkey, false); recordStudied(tkey); markActivity(); snapshotTrend(); persist();
 }
 function setTopicRag(tkey, rag) {
+  Learning.recordTopic(D, tkey, { rag: RAG[rag] ? rag : '' }, Date.now(), 'app');
   const cur = D.topics[tkey] || {};
   if (RAG[rag]) D.topics[tkey] = { ...cur, rag, reviewedAt: Date.now(), at: Date.now() };
   else {
@@ -689,6 +691,7 @@ function topicRow(t, opt = {}) {
     ${t.custom ? `<button class="icon" data-action="topic-menu" data-topic="${esc(t.key)}" title="Topic options">⋯</button>` : '<span class="icon-spacer"></span>'}
     ${open ? `<textarea class="tnote" id="tn:${esc(t.key)}" data-topic="${esc(t.key)}" rows="2" placeholder="Note for “${esc(t.name)}”: what's tricky, textbook page, a question to ask…">${esc(note)}</textarea>`
       : note ? `<div class="tnoteview" data-action="toggle-note" data-topic="${esc(t.key)}" title="Click to edit">${esc(note)}</div>` : ''}
+    ${typeof mxHistoryCount === 'function' && mxHistoryCount(t.key) > 1 ? `<button class="link thist" data-action="mx-history" data-topic="${esc(t.key)}">History · ${mxHistoryCount(t.key)}</button>` : ''}
   </div>`;
 }
 function unitMiniRow(u, mode) {
@@ -1117,7 +1120,7 @@ function renderNav() {
     + '<div class="nav-cap">Subjects</div>'
     + Object.values(SUBJ).map(s => item(`subject:${s.id}`, s.name, `<i class="dot" style="background:${s.color}"></i>`, unitsFor(s.id, 0).reduce((a, u) => a + ((reviewState(u) || {}).dueCount || 0), 0))).join('')
     + '<div class="nav-cap">Track</div>'
-    + (typeof practiceNav === 'function' ? practiceNav(item) : '')
+    + (typeof mistakesNav === 'function' ? mistakesNav(item) : '') + (typeof practiceNav === 'function' ? practiceNav(item) : '')
     + item('log', 'Study log', ICON.log) + item('scores', 'Scores', ICON.scores) + item('settings', 'Settings', ICON.settings);
   const t = D.settings.timer;
   $('#sideTimer').innerHTML = t ? `<button class="side-timer" data-action="nav" data-view="today"><i></i><span data-timer>${fmtClock(Date.now() - t.start)}</span><small>studying</small></button>` : '';
@@ -1146,7 +1149,7 @@ function renderNow() {
   renderNav();
   const html = view === 'today' ? viewToday() : view === 'overview' ? viewOverview() : view.startsWith('subject:') ? viewSubject(view.slice(8))
     : view === 'log' ? viewLog() : view === 'scores' ? viewScores() : view === 'settings' ? viewSettings()
-    : view === 'practice' && typeof viewPractice === 'function' ? viewPractice() : view === 'papers' && typeof viewPapers === 'function' ? viewPapers()
+    : view === 'practice' && typeof viewPractice === 'function' ? viewPractice() : view === 'mistakes' && typeof viewMistakes === 'function' ? viewMistakes() : view === 'papers' && typeof viewPapers === 'function' ? viewPapers()
     : (D.settings.view = 'today', viewToday());
   const banner = UI.warning ? `<div class="banner"><span>${esc(UI.warning)}</span><button class="sm" data-action="nav" data-view="settings">Open backups</button><button class="icon" data-action="dismiss-warning">✕</button></div>` : '';
   $('#view').innerHTML = banner + html;
@@ -1620,6 +1623,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.matches('textarea.tnote')) { Learning.recordTopic(D, el.dataset.topic, { note: el.value.trim() }, Date.now(), 'app'); saveNotes(); return; }
   if (el.matches('select[data-units-for]')) {
     const target = document.getElementById(el.dataset.unitsFor);
     if (target) target.innerHTML = unitOptions(el.value);
@@ -1670,7 +1674,7 @@ const Sync = {
     if (!this.on || this.busy) return;
     this.busy = true;
     try {
-      const res = await Backend.call('sync_pull', (D.sync && D.sync.appliedSeq) || 0);
+      const res = await Backend.call('sync_pull', (D.sync && D.sync.appliedSeq) || 0, (D.sync && D.sync.learnSeq) || 0);
       if (res.disabled) { this.on = false; return; }
       $('#modeNote').textContent = res.ok ? '' : 'Phone connector offline, retrying';
       if (res.ok && res.ops.length) applyRemote(res.ops);
@@ -1682,7 +1686,10 @@ function applyRemote(ops) {
   D.sync = D.sync || { appliedSeq: 0 };
   let n = 0;
   for (const op of [...ops].sort((a, b) => a.seq - b.seq)) {
-    if (op.seq <= D.sync.appliedSeq) continue;
+    /* marked answers and mistakes keep their own counter, so an app from before them can't skip any */
+    const seqKey = Learning.LEARN_OPS.includes(op.type) ? 'learnSeq' : 'appliedSeq';
+    if (op.seq <= (D.sync[seqKey] || 0)) continue;
+    if (Learning.applyOp(D, op)) { D.sync[seqKey] = op.seq; n++; if (op.type === 'answer') markActivity(op.entry.date); continue; }
     if (op.type === 'topic') {
       const cur = { ...(D.topics[op.key] || {}) };
       if ('stage' in op) { cur.stage = op.stage; cur.at = op.at; if (op.stage > 0) cur.taughtAt = cur.taughtAt || op.at; }
@@ -1692,6 +1699,7 @@ function applyRemote(ops) {
       }
       if ('note' in op) { if (op.note) cur.note = op.note; else delete cur.note; }
       if (cur.stage || cur.rag || cur.note) D.topics[op.key] = cur; else delete D.topics[op.key];
+      Learning.recordTopic(D, op.key, op, op.at, op.src || 'phone');
       markActivity(isoDate(op.at));
     } else if (op.type === 'log' || op.type === 'score') {
       const list = op.type === 'log' ? D.log : D.scores;
@@ -1724,7 +1732,7 @@ function applyRemote(ops) {
   }
   CUR = res.curriculum; UI.dataPath = res.dataPath; UI.warning = res.warning;
   RES = { units: {}, topics: {}, ...(res.resources || {}) };
-  D = res.data ? migrate(res.data) : freshData();
+  D = migrate(res.data || freshData());
   let recovered = false;
   if (Backend.native) {
     try {

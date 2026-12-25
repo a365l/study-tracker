@@ -1,10 +1,10 @@
 /* Offline shell for the phone app. App files are served cache-first and refreshed in the background;
    the connector (another origin) is never cached, so sync always talks to the live server.
    Bump VERSION when shipping, so old caches are cleared. */
-const VERSION = 'st-mobile-5';
+const VERSION = 'st-mobile-6';
 const SHELL = [
   './', './index.html', './app.js', './style.css', './manifest.webmanifest', './favicon.svg', './icon-192.png', './apple-touch-icon.png',
-  '../web/practice.js', '../curriculum/manifest.json', '../curriculum/maths.json', '../curriculum/further-maths.json',
+  '../web/practice.js', '../web/learning.js', '../curriculum/manifest.json', '../curriculum/maths.json', '../curriculum/further-maths.json',
   '../curriculum/physics.json', '../curriculum/esat.json', '../curriculum/resources.json', '../demo/data.json',
 ];
 
